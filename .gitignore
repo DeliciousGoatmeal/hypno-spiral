@@ -1,0 +1,19 @@
+# Secrets: TLS key for serve.py, Android signing keys
+.certs/
+*.pem
+*.keystore
+*.jks
+
+# Build output and Godot caches
+godot/build/
+godot/.godot/
+godot/android/
+*.apk
+*.aab
+
+# Third-party plugin, downloaded separately (see README)
+godot/addons/
+
+# Local noise
+*.log
+__pycache__/

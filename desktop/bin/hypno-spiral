@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Black-and-white hypno spiral (GTK3 + Cairo, native Wayland).
+
+Styles:
+  drone    wide "bow-tie" spiral, like the drone hood design (default)
+  classic  round spiral filling the window, spinning
+
+Controls:
+  D                  switch style (drone / classic)
+  W                  wobble on / off (drone)
+  F / double-click   toggle fullscreen
+  Space              pause / resume
+  Scroll / + / -     change speed
+  R                  reverse direction
+  I                  invert colors
+  Esc / Q            quit
+
+Flags:  --invert   start inverted
+        --classic  start in classic style
+"""
+import math
+import sys
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+
+DEFAULT_SPEED = 2 * 3.141592653589793 / 5   # one turn every 5 seconds
+LINE_RATIO = 0.35      # line thickness as a fraction of the gap between turns
+
+# classic
+TURNS_ACROSS = 7       # spiral turns from center to the shorter edge
+
+# drone: a round spiral warped wide, with outer rings growing taller
+# toward the sides (bow-tie). Stripes are filled so they warp too.
+DRONE_STRETCH = 2.3    # horizontal stretch
+DRONE_BOW = 0.9        # how much rings grow taller toward the sides
+DRONE_TURNS_V = 8.0    # turns from center to top edge
+DRONE_BAND = 0.42      # fraction of each turn that is stripe
+DRONE_WOBBLE = 1.0     # 0 = rigid; 1 = default wobble; 2 = strong
+TWO_PI = 2 * math.pi
+
+# Wobble, all timed to the spin angle so one turn is a seamless loop:
+WOBBLE_BOW = 0.30      # bow-tie bulge breathes +/- 30%
+WOBBLE_STRETCH = 0.06  # width breathes +/- 6%
+WOBBLE_RIPPLE = 0.25   # ripple height, as a fraction of ring spacing
+
+
+def drone_polygon(w, h, angle, wobble=DRONE_WOBBLE):
+    """Spiral stripe as one closed polygon, centered on 0,0."""
+    p = (h / 2) / DRONE_TURNS_V
+    half_w, half_h = w / 2, h / 2
+    stretch = DRONE_STRETCH * (1 + WOBBLE_STRETCH * wobble * math.sin(angle + 1.3))
+    bow = DRONE_BOW * (1 + WOBBLE_BOW * wobble * math.sin(angle))
+    ripple = WOBBLE_RIPPLE * wobble * p
+
+    def warp(r, phi):
+        x = stretch * r * math.cos(phi)
+        y = r * math.sin(phi)
+        y *= 1 + bow * (x / half_w) ** 2
+        nx, ny = x / half_w, y / half_h
+        return (x + ripple * math.sin(3 * ny - 2 * angle + 0.7),
+                y + ripple * math.sin(3 * nx + 2 * angle))
+
+    r_max = math.hypot(half_w / stretch, h / 2) + 3 * p
+    edge_a, edge_b = [], []
+    psi = 0.0
+    while True:
+        r = p * psi / TWO_PI
+        phi = psi + angle
+        edge_a.append(warp(r, phi))
+        edge_b.append(warp(r + p * DRONE_BAND, phi))
+        if r > r_max:
+            break
+        psi += min(0.1, 2.0 / max(r, 1))
+    return edge_a + edge_b[::-1]
+
+
+class Spiral(Gtk.DrawingArea):
+    def __init__(self):
+        super().__init__()
+        self.angle = 0.0       # classic rotation
+        self.speed = DEFAULT_SPEED
+        self.paused = False
+        self.inverted = False
+        self.style = "drone"
+        self.wobble = True
+        self.last_time = None
+        self.classic_pts = []
+        self.size = (0, 0)
+        self.spacing = 1.0
+        self.connect("draw", self.on_draw)
+        self.add_tick_callback(self.on_tick)
+
+    # ---- classic ---------------------------------------------------------
+    def build_classic(self, w, h):
+        self.size = (w, h)
+        self.spacing = s = max(min(w, h) / 2 / TURNS_ACROSS, 4)
+        r_max = math.hypot(w, h) / 2 + s
+        theta_max = r_max / s * TWO_PI
+        pts, theta = [], 0.0
+        while theta <= theta_max:
+            r = s * theta / TWO_PI
+            pts.append((r * math.cos(theta), r * math.sin(theta)))
+            theta += min(0.15, 3.0 / max(r, 1))
+        self.classic_pts = pts
+
+    def draw_classic(self, cr, w, h):
+        if (w, h) != self.size:
+            self.build_classic(w, h)
+        cr.translate(w / 2, h / 2)
+        cr.rotate(self.angle)
+        cr.set_line_width(self.spacing * LINE_RATIO)
+        cr.move_to(*self.classic_pts[0])
+        for p in self.classic_pts[1:]:
+            cr.line_to(*p)
+        cr.stroke()
+
+    # ---- drone -----------------------------------------------------------
+    def draw_drone(self, cr, w, h):
+        cr.translate(w / 2, h / 2)
+        pts = drone_polygon(w, h, self.angle, DRONE_WOBBLE if self.wobble else 0.0)
+        cr.move_to(*pts[0])
+        for p in pts[1:]:
+            cr.line_to(*p)
+        cr.close_path()
+        cr.fill()
+
+    # ---- frame loop --------------------------------------------------------
+    def on_tick(self, widget, clock):
+        now = clock.get_frame_time() / 1e6
+        if self.last_time is not None and not self.paused:
+            dt = now - self.last_time
+            self.angle = (self.angle + self.speed * dt) % TWO_PI
+        self.last_time = now
+        self.queue_draw()
+        return True
+
+    def on_draw(self, widget, cr):
+        w, h = widget.get_allocated_width(), widget.get_allocated_height()
+        bg, fg = (0, 1) if self.inverted else (1, 0)
+        cr.set_source_rgb(bg, bg, bg)
+        cr.paint()
+        cr.set_source_rgb(fg, fg, fg)
+        cr.set_line_cap(1)    # round
+        cr.set_line_join(1)
+        if self.style == "drone":
+            self.draw_drone(cr, w, h)
+        else:
+            self.draw_classic(cr, w, h)
+
+
+class App(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Hypno Spiral")
+        self.set_default_size(1000, 700)
+        self.fullscreen_on = False
+        self.spiral = Spiral()
+        self.add(self.spiral)
+        self.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK
+                        | Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("key-press-event", self.on_key)
+        self.connect("scroll-event", self.on_scroll)
+        self.connect("button-press-event", self.on_click)
+        self.connect("destroy", Gtk.main_quit)
+
+    def toggle_fullscreen(self):
+        self.fullscreen_on = not self.fullscreen_on
+        (self.fullscreen if self.fullscreen_on else self.unfullscreen)()
+
+    def change_speed(self, factor):
+        sign = 1 if self.spiral.speed >= 0 else -1
+        mag = min(max(abs(self.spiral.speed) * factor, 0.1), 30)
+        self.spiral.speed = sign * mag
+
+    def on_key(self, _w, ev):
+        k = Gdk.keyval_name(ev.keyval).lower()
+        if k in ("escape", "q"):
+            if k == "escape" and self.fullscreen_on:
+                self.toggle_fullscreen()
+            else:
+                self.destroy()
+        elif k in ("f", "f11"):
+            self.toggle_fullscreen()
+        elif k == "space":
+            self.spiral.paused = not self.spiral.paused
+        elif k == "r":
+            self.spiral.speed = -self.spiral.speed
+        elif k == "i":
+            self.spiral.inverted = not self.spiral.inverted
+        elif k == "d":
+            self.spiral.style = "classic" if self.spiral.style == "drone" else "drone"
+        elif k == "w":
+            self.spiral.wobble = not self.spiral.wobble
+        elif k in ("plus", "equal", "kp_add"):
+            self.change_speed(1.25)
+        elif k in ("minus", "kp_subtract"):
+            self.change_speed(0.8)
+
+    def on_scroll(self, _w, ev):
+        if ev.direction == Gdk.ScrollDirection.UP:
+            self.change_speed(1.15)
+        elif ev.direction == Gdk.ScrollDirection.DOWN:
+            self.change_speed(1 / 1.15)
+        elif ev.direction == Gdk.ScrollDirection.SMOOTH:
+            self.change_speed(1.15 ** -ev.delta_y)
+
+    def on_click(self, _w, ev):
+        if ev.type == Gdk.EventType._2BUTTON_PRESS:
+            self.toggle_fullscreen()
+
+
+if __name__ == "__main__":
+    GLib.set_prgname("hypno-spiral")
+    app = App()
+    app.spiral.inverted = "--invert" in sys.argv[1:]
+    if "--classic" in sys.argv[1:]:
+        app.spiral.style = "classic"
+    app.show_all()
+    Gtk.main()
