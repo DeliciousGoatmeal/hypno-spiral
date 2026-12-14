@@ -157,6 +157,9 @@ def main():
     # the icons built into the app
     icon(512, 404).save(ROOT / "godot" / "icon.png", optimize=True)
     icon(192, 152).save(ROOT / "godot" / "icon_192.png", optimize=True)
+    # Android builds its adaptive icon from layers; only the middle two thirds is sure to show
+    Image.new("RGB", (432, 432), (0, 0, 0)).save(ROOT / "godot" / "icon_background_432.png", optimize=True)
+    layer(432, 244).save(ROOT / "godot" / "icon_foreground_432.png", optimize=True)
 
 
 if __name__ == "__main__":
