@@ -12,7 +12,8 @@ godot/android/
 *.aab
 
 # Third-party plugin, downloaded separately (see README)
-godot/addons/
+godot/addons/*
+!godot/addons/store_manifest/
 
 # Local noise
 *.log
