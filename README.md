@@ -71,6 +71,10 @@ python tools/test_web.py                                         # web version, 
 pip install pillow && python tools/make_gif.py                   # regenerate the GIF
 ```
 
+## Privacy
+
+The app collects nothing. See the [privacy policy](PRIVACY.md).
+
 ## License
 
 [MIT](LICENSE). Fonts and other third-party software keep their own licenses: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
