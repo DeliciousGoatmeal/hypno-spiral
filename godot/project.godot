@@ -25,12 +25,14 @@ window/vsync/vsync_mode=0
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+anti_aliasing/quality/msaa_3d=2
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.015, 0.015, 0.015, 1)
 
 [xr]
 
 openxr/enabled=true
+openxr/extensions/meta/passthrough=true
 openxr/startup_alert=false
 openxr/foveation_eye_tracked=false
 shaders/enabled=true

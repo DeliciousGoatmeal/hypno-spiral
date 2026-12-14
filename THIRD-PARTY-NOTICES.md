@@ -1,4 +1,4 @@
-# Third-party software in the Quest APK
+# Third-party software in Hypno Spiral
 
 ## Godot Engine
 
@@ -31,3 +31,9 @@ are listed at https://godotengine.org/license/ and in Godot's COPYRIGHT.txt.
 https://github.com/GodotVR/godot_openxr_vendors (MIT). The OpenXR loader it
 bundles is distributed by its vendor under that vendor's license; the license
 files ship inside the plugin download.
+
+## Fonts
+
+Inter (Copyright 2020 The Inter Project Authors) and Jost (Copyright 2020 The Jost
+Project Authors) are used under the SIL Open Font License 1.1. The license texts are
+next to the font files in `godot/fonts/` and `www/fonts/`.

@@ -81,7 +81,8 @@ def ensure_cert(ips):
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
-                      ".webmanifest": "application/manifest+json", ".js": "text/javascript"}
+                      ".webmanifest": "application/manifest+json", ".js": "text/javascript",
+                      ".ttf": "font/ttf"}
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")

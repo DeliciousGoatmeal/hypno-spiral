@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Hypno Spiral
-Comment=Spinning black and white hypnotic spiral
-Exec=hypno-spiral
-Icon=view-refresh
-Terminal=false
-Categories=Utility;
-StartupWMClass=hypno-spiral

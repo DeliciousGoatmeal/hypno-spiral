@@ -1,69 +1,54 @@
 # Hypno Spiral
 
-A spinning black-and-white spiral for Meta Quest, the browser and the Linux desktop.
+A spinning black-and-white spiral for Meta Quest.
 
 ![The drone-style spiral turning](media/hypno-spiral.gif)
 
-> **Warning:** large, moving, high-contrast patterns can cause dizziness or nausea, and can trigger seizures in people who are photosensitive. Stop if you feel unwell.
+> **Warning:** large, moving, high-contrast patterns can cause dizziness or nausea, and can trigger seizures in people who are photosensitive. Do not use it if you have epilepsy or a history of seizures. Stop if you feel unwell.
 
-Two styles: **drone** (a wide "bow-tie" spiral that wobbles) and **classic** (a round one). One turn takes 5 seconds and loops seamlessly.
+- Two styles: **drone**, a wide "bow-tie" spiral that wobbles, and **classic**, a round one
+- A curved screen in front of you, or **full view** all around you
+- A black background, or **your real room** showing through the gaps (passthrough)
+- In-headset settings with speed, brightness and a sleep timer
+- Gentle fade-in, and your settings are remembered
 
-| Version | Folder | What it is |
-|---|---|---|
-| Quest app | `godot/` | Native OpenXR app (Godot 4.8), installed as an APK |
-| Web | `www/` | WebXR page for Quest Browser; also runs in a desktop browser |
-| Linux desktop | `desktop/` | The original GTK3 script and a KDE Plasma 6 wallpaper |
+<img src="media/settings.png" alt="The in-headset settings panel" width="420">
 
 ## Install on a Quest
 
 1. Download the `.apk` from [Releases](../../releases).
 2. Turn on [Developer Mode](https://developers.meta.com/vr/documentation/native/android/mobile-device-setup/) for your headset and connect it by USB.
-3. Install the APK with [SideQuest](https://sidequestvr.com/), Meta Quest Developer Hub, or `adb install hypno-spiral-1.0.0.apk`.
+3. Install the APK with [SideQuest](https://sidequestvr.com/), Meta Quest Developer Hub, or `adb install <file>.apk`.
 4. On the headset, open **Library → Unknown Sources → Hypno Spiral**.
 
-If a debug build is already installed, uninstall it first; the signing keys differ.
+If a copy signed with a different key is already installed, uninstall it first.
 
-### Controls
+## Controls
 
 | Controller | Action |
 |---|---|
-| Trigger | Pause / resume |
+| Menu button (left), or click the left stick | Settings |
+| Trigger | Pause / resume, or choose in settings |
 | Grip | Recenter where you're looking (works lying down) |
-| Thumbstick up / down | Faster / slower |
+| Thumbstick | Faster / slower, or browse settings |
 | A | Style: drone ↔ classic |
-| B | Invert colours |
+| B | Invert colours, or close settings |
 | X | Wobble on / off |
 | Y | Reverse direction |
-| Right stick click | Full view ↔ curved screen |
+| Right stick click | Curved screen ↔ full view |
 | Left stick click, hold 1 s | Exit |
 
-The app starts in **full view**, where the spiral fills your whole field of view. This is intense; click the right stick for the curved screen. Your settings are remembered.
+The first launch shows the warning and waits for the trigger. New installs start on the curved screen, which is much less intense than full view.
 
-## Web version
+## In the browser (no install)
 
-Run `python serve.py`, open the printed `https://` address in Meta Quest Browser on the same Wi-Fi, accept the self-signed certificate warning and tap **Enter VR**. The script needs OpenSSL, which comes with Git for Windows.
+`www/` holds a WebXR version with the same features for Meta Quest Browser.
 
-Putting `www/` on any HTTPS static host removes the certificate warning and lets Quest Browser install it as an app that works offline.
+Run `python serve.py`, open the printed `https://` address on the headset (same Wi-Fi), accept the self-signed certificate warning, then tap **Enter VR** or **Enter in your room**. The script needs OpenSSL, which comes with Git for Windows.
 
-The web version differs slightly from the Quest app: it starts on the curved screen, and its immersive mode is centred in front of you only.
+Putting `www/` on any HTTPS static host removes the certificate warning and lets Quest Browser install it as an app that works offline. In the browser, click the left stick for settings.
 
-Keys: `D` style, `W` wobble, `Space` pause, `R` reverse, `I` invert, `M` screen ↔ immersive, `F` fullscreen, `H` hide panel, scroll or `+` / `-` speed. URL options: `?classic`, `?invert=0`, `?mode=immersive`, and `?view=screen` or `?view=immersive` to preview the VR layouts.
-
-## Linux desktop
-
-Needs Python 3, PyGObject and GTK 3:
-
-```sh
-./desktop/bin/hypno-spiral            # --invert, --classic
-```
-
-KDE Plasma 6 wallpaper:
-
-```sh
-kpackagetool6 --type Plasma/Wallpaper --install desktop/share/plasma/wallpapers/org.goat.hypnospiral
-```
-
-## Build the Quest app
+## Build the app
 
 You need Godot 4.8 with its export templates, JDK 17 and the Android SDK.
 
@@ -76,8 +61,16 @@ You need Godot 4.8 with its export templates, JDK 17 and the Android SDK.
 godot --headless --path godot --export-release "Meta Quest" build/hypno-spiral.apk
 ```
 
-To regenerate the GIF: `pip install pillow && python tools/make_gif.py`.
+## Development
+
+Both versions can be tried without a headset: run the Godot project on a PC (Tab opens settings), or open the web version with `?view=screen`.
+
+```sh
+godot --headless --path godot --script res://tests/selftest.gd   # Quest app logic
+python tools/test_web.py                                         # web version, in headless Edge or Chrome
+pip install pillow && python tools/make_gif.py                   # regenerate the GIF
+```
 
 ## License
 
-[MIT](LICENSE). The APK also contains third-party software under its own licenses: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+[MIT](LICENSE). Fonts and other third-party software keep their own licenses: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

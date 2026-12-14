@@ -1,7 +1,7 @@
 // Network-first service worker: always picks up new versions when online, and keeps the app
 // usable offline (so the installed Quest app opens without Wi-Fi).
-const CACHE = 'hypno-spiral-v1';
-const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'hypno-spiral-v2';
+const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'fonts/Inter.ttf', 'fonts/Jost.ttf'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

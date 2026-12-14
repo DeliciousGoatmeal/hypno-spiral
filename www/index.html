@@ -10,41 +10,61 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
+  @font-face { font-family: Inter; src: url(fonts/Inter.ttf) format("truetype"); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: Jost; src: url(fonts/Jost.ttf) format("truetype"); font-weight: 100 900; font-display: swap; }
+  :root { --text: #f4f4f5; --muted: #a8a8b3; --faint: #787885; --line: rgba(255, 255, 255, .10); }
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  body, button { font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  h1, h2, .eyebrow { font-family: Jost, system-ui, sans-serif; }
+  .eyebrow, h2 { text-transform: uppercase; letter-spacing: .24em; color: var(--faint); font-weight: 500; }
 
   #panel {
-    position: fixed; top: 16px; left: 16px; z-index: 2; max-width: 340px; box-sizing: border-box;
-    max-height: calc(100vh - 32px); overflow-y: auto;
-    padding: 14px 16px; border-radius: 14px; color: #eee; background: rgba(12, 12, 14, .84);
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 4px 24px rgba(0, 0, 0, .5);
+    position: fixed; top: 16px; left: 16px; z-index: 2; width: 340px; max-width: calc(100vw - 32px); box-sizing: border-box;
+    max-height: calc(100vh - 32px); overflow-y: auto; padding: 26px 26px 18px; border-radius: 20px;
+    color: var(--text); background: rgba(9, 9, 11, .94); border: 1px solid var(--line); font-size: 14px; line-height: 1.5;
   }
-  #panel h1 { margin: 0 0 4px; font-size: 18px; font-weight: 650; letter-spacing: .2px; }
-  #panel p { margin: 6px 0; }
-  #vr-status { color: #aab; font-size: 13px; }
-  #panel button {
-    font: inherit; color: #fff; background: #3b5bdb; border: 0; border-radius: 9px; padding: 9px 16px; cursor: pointer;
+  #panel h1 { margin: 0; font-size: 19px; font-weight: 500; text-transform: uppercase; letter-spacing: .26em; }
+  #panel p { margin: 10px 0; }
+  #vr-status { color: var(--muted); font-size: 13px; }
+  button {
+    font-size: 14px; font-weight: 600; border-radius: 999px; padding: 12px 22px; cursor: pointer;
+    color: #0a0a0d; background: var(--text); border: 1px solid var(--text);
   }
-  #panel button:hover:not(:disabled) { background: #4c6ef5; }
-  #panel button:disabled { background: #3a3a44; color: #888; cursor: default; }
-  #panel button.quiet { background: transparent; color: #99a; padding: 4px 0; }
-  #enter-vr { width: 100%; font-size: 16px; margin: 6px 0 4px; }
-  details { margin: 8px 0 4px; }
-  summary { cursor: pointer; color: #ccd; }
-  table { border-collapse: collapse; margin: 6px 0; width: 100%; font-size: 13px; }
-  td { padding: 2px 0; vertical-align: top; }
-  td:first-child { color: #fff; white-space: nowrap; padding-right: 12px; }
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #889; margin: 10px 0 2px; font-weight: 600; }
-  .warn { color: #c9a; font-size: 12px; }
-  kbd { background: #2a2a33; border-radius: 4px; padding: 0 5px; font: 12px ui-monospace, monospace; }
+  button:hover:not(:disabled) { background: #fff; }
+  button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  button:disabled { background: transparent; border-color: var(--line); color: var(--faint); cursor: default; }
+  #enter-vr, #enter-room { width: 100%; margin: 4px 0; }
+  #enter-room { color: var(--text); background: transparent; border-color: rgba(255, 255, 255, .35); }
+  #enter-room:hover:not(:disabled) { background: rgba(255, 255, 255, .10); }
+  #enter-room[hidden], #gate[hidden] { display: none; }
+  #panel button.quiet { background: transparent; border: 0; color: var(--faint); padding: 6px 0 0; font-weight: 400; }
+  #panel button.quiet:hover { color: var(--text); background: transparent; }
+  details { margin: 16px 0 6px; border-top: 1px solid var(--line); padding-top: 12px; }
+  summary { cursor: pointer; color: var(--muted); }
+  table { border-collapse: collapse; margin: 4px 0; width: 100%; font-size: 13px; }
+  td { padding: 3px 0; vertical-align: top; }
+  td:first-child { color: var(--faint); white-space: nowrap; padding-right: 14px; }
+  h2 { font-size: 11px; margin: 16px 0 4px; }
+  .warn { color: var(--faint); font-size: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+  kbd { border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; font: 12px Inter, sans-serif; color: var(--muted); }
+
+  #gate {
+    position: fixed; inset: 0; z-index: 3; display: flex; padding: 32px; overflow-y: auto;
+    background: #000; color: var(--muted); font-size: 17px; line-height: 1.6;
+  }
+  #gate div { max-width: 32em; margin: auto; }
+  #gate .eyebrow { font-size: 13px; margin: 0 0 6px; }
+  #gate h1 { margin: 0; color: var(--text); font-weight: 400; font-size: clamp(36px, 7vw, 56px); line-height: 1.15; }
+  #gate h1::after { content: ""; display: block; width: 48px; height: 3px; background: var(--text); margin: 18px 0 26px; }
+  #gate button { font-size: 16px; padding: 15px 34px; margin-top: 18px; }
 
   #show-ui {
-    display: none; position: fixed; bottom: 12px; left: 12px; z-index: 2; width: 32px; height: 32px; border-radius: 50%;
-    border: 0; background: rgba(128, 128, 128, .35); color: #fff; font: 600 16px system-ui; cursor: pointer; opacity: .5;
+    display: none; position: fixed; bottom: 12px; left: 12px; z-index: 2; width: 34px; height: 34px; padding: 0;
+    border: 0; background: rgba(128, 128, 128, .35); color: #fff; opacity: .5;
   }
   #show-ui:hover { opacity: 1; }
-  body.hide-ui #panel, body.fs #panel, body.in-vr #panel { display: none; }
+  body.hide-ui #panel, body.fs #panel, body.in-vr #panel, body.gated #panel { display: none; }
   body.hide-ui:not(.fs) #show-ui { display: block; }
   html.icon #panel, html.icon #show-ui { display: none !important; }
 </style>
@@ -52,25 +72,36 @@
 <body>
 <canvas id="gl"></canvas>
 
+<div id="gate" hidden role="dialog" aria-modal="true" aria-labelledby="gate-title">
+  <div>
+    <p class="eyebrow">Hypno Spiral</p>
+    <h1 id="gate-title">Before you start</h1>
+    <p>This app shows large, moving, high-contrast patterns. They can cause dizziness or nausea, and can trigger seizures in people who are photosensitive.</p>
+    <p>Do not use it if you have epilepsy or a history of seizures. Stop straight away if you feel unwell.</p>
+    <button id="gate-ok">I understand, start</button>
+  </div>
+</div>
+
 <button id="show-ui" title="Show panel (H)">?</button>
 <aside id="panel">
   <h1>Hypno Spiral</h1>
   <p id="vr-status">Checking for VR…</p>
   <button id="enter-vr" disabled>Enter VR</button>
+  <button id="enter-room" hidden>Enter in your room (passthrough)</button>
 
   <details>
     <summary>Controls</summary>
     <h2>Quest controllers</h2>
     <table>
-      <tr><td>Trigger / pinch</td><td>Pause / resume</td></tr>
-      <tr><td>Grip</td><td>Recenter: put the screen where you're looking</td></tr>
+      <tr><td>Left stick click</td><td>Settings (hold 1 s to exit)</td></tr>
+      <tr><td>Trigger / pinch</td><td>Pause / resume, or choose in settings</td></tr>
+      <tr><td>Grip</td><td>Recenter where you're looking</td></tr>
       <tr><td>Stick up / down</td><td>Faster / slower</td></tr>
       <tr><td>A</td><td>Style: drone ↔ classic</td></tr>
       <tr><td>B</td><td>Invert colours</td></tr>
       <tr><td>X</td><td>Wobble on / off</td></tr>
       <tr><td>Y</td><td>Reverse direction</td></tr>
-      <tr><td>Right stick click</td><td>Screen ↔ immersive (spiral surrounds you)</td></tr>
-      <tr><td>Left stick click, hold 1 s</td><td>Exit VR</td></tr>
+      <tr><td>Right stick click</td><td>Curved screen ↔ full view</td></tr>
     </table>
     <h2>Keyboard / mouse</h2>
     <table>
@@ -85,7 +116,7 @@
     </table>
   </details>
 
-  <p class="warn">Large, fast, high-contrast spinning patterns can cause dizziness or nausea, and can trigger seizures in people who are photosensitive. Start in Screen mode at the default speed, and stop if you feel unwell.</p>
+  <p class="warn">Large, fast, high-contrast spinning patterns can cause dizziness or nausea, and can trigger seizures in people who are photosensitive. Stop straight away if you feel unwell.</p>
   <button id="hide-ui" class="quiet">Hide panel (H)</button>
 </aside>
 
