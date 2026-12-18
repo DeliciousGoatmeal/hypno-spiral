@@ -2,8 +2,6 @@
 
 A spinning black-and-white spiral for Meta Quest.
 
-![The drone-style spiral turning](media/hypno-spiral.gif)
-
 > **Warning:** large, moving, high-contrast patterns can cause dizziness or nausea, and can trigger seizures in people who are photosensitive. Do not use it if you have epilepsy or a history of seizures. Stop if you feel unwell.
 
 - Two styles: **drone**, a wide "bow-tie" spiral that wobbles, and **classic**, a round one
@@ -13,7 +11,21 @@ A spinning black-and-white spiral for Meta Quest.
 - In-headset settings with speed, direction, brightness and a sleep timer
 - Gentle fade-in, and your settings are remembered
 
-<img src="media/settings.png" alt="The in-headset settings panel" width="420">
+## Screenshots
+
+The top row shows the curved screen you see on first launch. The bottom row shows full view, with the colours inverted in the Classic example. These screenshots come from the app’s Godot desktop preview.
+
+| Drone | Classic |
+|:---:|:---:|
+| ![Wide bow-tie spiral fading at the edges of the curved screen](media/screenshots/drone-curved.png) | ![Round white spiral on a black curved screen](media/screenshots/classic-curved.png) |
+| ![White Drone bands extending beyond the frame in full view](media/screenshots/drone-full.png) | ![Black Classic spiral on white in full view](media/screenshots/classic-full-inverted.png) |
+
+<details>
+<summary>Watch the Drone spiral in motion (looping GIF)</summary>
+
+![The outer bands wobble as the Drone spiral turns around a steady centre](media/hypno-spiral.gif)
+
+</details>
 
 ## Install on a Quest
 
@@ -42,6 +54,10 @@ If a copy signed with a different key is already installed, uninstall it first.
 The first launch shows the warning and waits for the trigger. New installs start on the curved screen, which is much less intense than full view.
 
 ### Settings
+
+![Settings open over the dimmed Drone spiral in full view](media/screenshots/settings-full.png)
+
+[View a close-up of the settings panel](media/settings.png)
 
 The spiral dims while you browse. Move the stick up or down to highlight a row and left or right to change it. The trigger follows the highlighted row until you move the pointer again. In Classic, the menu skips Wobble and remembers the level you chose for Drone.
 
