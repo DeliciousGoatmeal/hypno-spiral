@@ -59,7 +59,9 @@ The first launch shows the warning and waits for the trigger. New installs start
 
 [View a close-up of the settings panel](media/settings.png)
 
-The spiral dims while you browse. Move the stick up or down to highlight a row and left or right to change it. The trigger follows the highlighted row until you move the pointer again. In Classic, the menu skips Wobble and remembers the level you chose for Drone.
+Move the stick up or down to highlight a row and left or right to change it. The trigger follows the highlighted row until you move the pointer again. In Classic, the menu skips Wobble and remembers the level you chose for Drone.
+
+On a black background, the spiral dims while you browse. With **Background → Your room**, the stripes keep their selected opacity and have a contrasting outline. Try **Stripe opacity → 100%** for the clearest view. Press **B** with Settings closed to swap the stripe and outline colours. The app remembers room opacity separately from brightness.
 
 **1.00×** is one turn every five seconds. **Inward** draws the bands toward the centre and **Outward** sends them toward the edges. To restore the original settings and clear the sleep timer, choose **Reset** and then **Confirm reset**. Moving to another row cancels the reset.
 

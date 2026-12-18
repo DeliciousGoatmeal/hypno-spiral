@@ -59,6 +59,7 @@ var density: int = 1
 var immersive: bool = false                 # full view; new users start on the curved screen
 var room: bool = false                      # passthrough behind the spiral
 var brightness: float = 1.0
+var room_opacity: float = 1.0
 var seen_warning: bool = false
 
 # this run only
@@ -412,7 +413,8 @@ func _update_shader() -> void:
 	m.set_shader_parameter("turns", turns * DENSITY_SCALES[density])
 	m.set_shader_parameter("inverted", 1.0 if inverted else 0.0)
 	m.set_shader_parameter("wobble", WOBBLE_LEVELS[wobble])
-	m.set_shader_parameter("brightness", brightness * menu_light)
+	# Dimming passthrough makes stripes disappear against real surfaces.
+	m.set_shader_parameter("brightness", room_opacity if room and passthrough_ok else brightness * menu_light)
 	m.set_shader_parameter("fade", smoothstep(0.0, 1.0, fade))
 
 
@@ -537,16 +539,19 @@ func _refresh_menu() -> void:
 	if sleep_minutes > 0:
 		var left: int = int(ceil(sleep_left))
 		sleep_text = "%d min  \u00b7  %d:%02d" % [sleep_minutes, left / 60, left % 60]
+	var in_room := room and passthrough_ok
 	var values: Dictionary = {
 		Row.STYLE: ["Style", "Drone" if drone else "Classic"],
 		Row.VIEW: ["View", "Full view" if immersive else "Curved screen"],
 		Row.BACKGROUND: ["Background", ("Your room" if room else "Black") if passthrough_ok else "Black only"],
-		Row.COLOURS: ["Colours", "White on black" if inverted else "Black on white"],
+		Row.COLOURS: (["Stripe colour", "White" if inverted else "Black"] if in_room
+			else ["Colours", "White on black" if inverted else "Black on white"]),
 		Row.DENSITY: ["Ring density", DENSITY_NAMES[density]],
 		Row.WOBBLE: ["Wobble", WOBBLE_NAMES[wobble] if drone else "Drone only"],
 		Row.SPEED: ["Speed", "%.2f×" % (absf(speed) / DEFAULT_SPEED)],
 		Row.DIRECTION: ["Direction", "Inward" if speed > 0.0 else "Outward"],
-		Row.BRIGHTNESS: ["Brightness", "%d%%" % roundi(brightness * 100.0)],
+		Row.BRIGHTNESS: ["Stripe opacity" if in_room else "Brightness",
+			"%d%%" % roundi((room_opacity if in_room else brightness) * 100.0)],
 		Row.SLEEP: ["Sleep timer", sleep_text],
 	}
 	for row: int in values:
@@ -572,6 +577,7 @@ func _reset_defaults() -> void:
 	immersive = false
 	room = false
 	brightness = 1.0
+	room_opacity = 1.0
 	sleep_minutes = 0
 	sleep_left = 0.0
 	reset_pending = false
@@ -598,10 +604,14 @@ func _change_row(row: int, dir: int, pressed: bool, hand: StringName = &"") -> v
 		Row.SPEED: _change_speed(1.25 if dir > 0 else 0.8)
 		Row.DIRECTION: speed = -speed
 		Row.BRIGHTNESS:
-			var index := BRIGHTNESS_CHOICES.find(brightness) + dir
+			var in_room := room and passthrough_ok
+			var index := BRIGHTNESS_CHOICES.find(room_opacity if in_room else brightness) + dir
 			if index < 0 or index >= BRIGHTNESS_CHOICES.size():
 				return
-			brightness = BRIGHTNESS_CHOICES[index]
+			if in_room:
+				room_opacity = BRIGHTNESS_CHOICES[index]
+			else:
+				brightness = BRIGHTNESS_CHOICES[index]
 		Row.SLEEP:
 			sleep_minutes = _cycle(SLEEP_CHOICES, sleep_minutes, dir)
 			sleep_left = sleep_minutes * 60.0
@@ -910,6 +920,9 @@ func _load_settings() -> void:
 	brightness = float(cfg.get_value("app", "brightness", brightness))
 	if not BRIGHTNESS_CHOICES.has(brightness):
 		brightness = 1.0
+	room_opacity = float(cfg.get_value("app", "room_opacity", 1.0))
+	if not BRIGHTNESS_CHOICES.has(room_opacity):
+		room_opacity = 1.0
 	seen_warning = bool(cfg.get_value("app", "seen_warning", seen_warning))
 
 
@@ -930,6 +943,7 @@ func _save_settings() -> void:
 	cfg.set_value("app", "full_view", immersive)
 	cfg.set_value("app", "room", room)
 	cfg.set_value("app", "brightness", brightness)
+	cfg.set_value("app", "room_opacity", room_opacity)
 	cfg.set_value("app", "seen_warning", seen_warning)
 	cfg.save(settings_path)
 

@@ -107,11 +107,19 @@ func _test() -> void:
 
 	app._change_row(Main.Row.BACKGROUND, 1, true)
 	check(app.room and root.transparent_bg, "room background turns on")
+	run(app, 0.3)
+	check(app.mat_box.get_shader_parameter("brightness") == 1.0, "room stays visible with settings open")
+	check(app.menu.items[Main.Row.BRIGHTNESS].label == "Stripe opacity", "room labels opacity")
+	check(app.menu.items[Main.Row.COLOURS].value == "White", "room labels stripe colour")
+	app._change_row(Main.Row.BRIGHTNESS, -1, true)
+	run(app, 0.1)
+	check(app.brightness == 1.0 and app.mat_box.get_shader_parameter("brightness") == 0.75, "independent room opacity")
 	check(app.mat_wall.shader == app.shader_room, "see-through shader in use")
 	check(app.mat_box.get_shader_parameter("res") == Main.IMM_RES, "shader settings survive the swap")
 	app._change_row(Main.Row.BACKGROUND, 1, true)
 	check(not app.room and not root.transparent_bg, "room background turns off")
-	app._change_row(Main.Row.BACKGROUND, 1, true)
+	run(app, 0.1)
+	check(app.mat_box.get_shader_parameter("brightness") == Main.MENU_DIM, "black preview still dims")
 
 	app._change_row(Main.Row.BRIGHTNESS, 1, true)
 	check(app.brightness == 1.0, "brightness stops at maximum")
@@ -198,6 +206,9 @@ func _test() -> void:
 	run(app, 3.5)
 	check(is_equal_approx(app.fade, 1.0) and not app.notice.visible, "fades back in")
 
+	app._change_row(Main.Row.BACKGROUND, 1, true)
+	app._change_row(Main.Row.BRIGHTNESS, -1, true)
+	check(app.room_opacity == 0.5 and app.brightness == 0.75, "returning to room restores independent opacity")
 	# settings persist, and the warning is not repeated
 	app._save_settings()
 	app.free()
@@ -205,6 +216,7 @@ func _test() -> void:
 	check(again.state == Main.State.RUNNING, "second launch skips the warning")
 	check(again.room and again.immersive and not again.inverted and again.wobble == 3 and again.density == 2, "settings restored")
 	check(is_equal_approx(again.brightness, 0.75) and again.speed < 0.0, "brightness and direction restored")
+	check(again.room_opacity == 0.5, "room opacity restored")
 	check(again.sleep_minutes == 0, "sleep timer is not carried over")
 	again._set_menu(true)
 	again.selected = Main.Row.RESET
@@ -217,6 +229,7 @@ func _test() -> void:
 	press(again, "ax_button")
 	check(not again.room and not again.immersive and again.drone and again.inverted, "reset look")
 	check(again.wobble == 2 and again.density == 1 and again.speed == Main.DEFAULT_SPEED, "reset motion")
+	check(again.room_opacity == 1.0, "reset restores opaque stripes")
 	check(again.seen_warning and again.brightness == 1.0, "reset keeps warning acknowledgement")
 	again.free()
 

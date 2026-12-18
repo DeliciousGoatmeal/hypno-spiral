@@ -59,18 +59,23 @@ void fragment() {
 	float aa = fwidth(r) / p + (fwidth(u.x) + fwidth(u.y)) / (TWO_PI * max(r, 1.0));
 	aa = max(aa, 1e-4);
 	float sd = v < band ? min(v, band - v) : -min(v - band, 1.0 - v);
-	float stripe = clamp(sd / aa + 0.5, 0.0, 1.0);
 
 #ifdef ROOM
-	// Only the spiral stripe is drawn, so your room shows through the gaps.
-	float a = stripe * brightness * fade;
+	// Keep a contrasting rim on both sides of the stripe. Leave at least
+	// half of each turn open for the room, even in the wider Drone style.
+	float outer = clamp((sd + 0.04) / aa + 0.5, 0.0, 1.0);
+	float inner = clamp((sd - 0.055) / aa + 0.5, 0.0, 1.0);
+	float core = inner / max(outer, 1e-5);
+	float colour = mix(1.0 - inverted, inverted, core);
+	float a = outer * brightness * fade;
 	if (mode == 0) {                                  // soften the edges of the floating screen
 		vec2 e = min(UV, 1.0 - UV);
 		a *= smoothstep(0.0, 0.08, e.x) * smoothstep(0.0, 0.1, e.y);
 	}
-	ALBEDO = vec3(inverted);                          // white or black stripe
+	ALBEDO = vec3(OUTPUT_IS_SRGB ? colour : pow(colour, 2.2));
 	ALPHA = a;
 #else
+	float stripe = clamp(sd / aa + 0.5, 0.0, 1.0);
 	float c = mix(1.0 - stripe, stripe, inverted);    // normal: black stripe on white
 	c *= brightness * fade;
 	if (mode == 0) {

@@ -48,6 +48,7 @@ const state = {                              // remembered between visits
   mode: saved.mode === 'immersive' ? 'immersive' : 'screen',          // VR layout; new users get the screen
   room: saved.room === true,                                           // passthrough background
   brightness: BRIGHTNESS_CHOICES.includes(saved.brightness) ? saved.brightness : 1,
+  roomOpacity: BRIGHTNESS_CHOICES.includes(saved.roomOpacity) ? saved.roomOpacity : 1,
   seenWarning: saved.seenWarning === true,
 };
 if (params.has('classic')) state.style = 'classic';
@@ -186,16 +187,22 @@ void main() {
   float aa = fwidth(r) / p + (fwidth(u.x) + fwidth(u.y)) / (TWO_PI * max(r, 1.0));
   aa = max(aa, 1e-4);
   float sd = v < band ? min(v, band - v) : -min(v - band, 1.0 - v);
-  float stripe = clamp(sd / aa + 0.5, 0.0, 1.0);
 
   if (uRoom == 1) {
-    float a = stripe * brightness * fade;
+    // Keep a contrasting rim on both sides of the stripe. Leave at least
+    // half of each turn open for the room, even in the wider Drone style.
+    float outer = clamp((sd + 0.04) / aa + 0.5, 0.0, 1.0);
+    float inner = clamp((sd - 0.055) / aa + 0.5, 0.0, 1.0);
+    float core = inner / max(outer, 1e-5);
+    float colour = mix(1.0 - inverted, inverted, core);
+    float a = outer * brightness * fade;
     if (uSoftEdge == 1) {
       vec2 e = min(vUV, 1.0 - vUV);
       a *= smoothstep(0.0, 0.08, e.x) * smoothstep(0.0, 0.1, e.y);
     }
-    fragColor = vec4(vec3(inverted) * a, a);        // premultiplied alpha
+    fragColor = vec4(vec3(colour) * a, a);        // premultiplied alpha
   } else {
+    float stripe = clamp(sd / aa + 0.5, 0.0, 1.0);
     float c = mix(1.0 - stripe, stripe, inverted);  // normal: black stripe on white
     if (uSoftEdge == 1) {
       vec2 e = min(vUV, 1.0 - vUV);
@@ -303,7 +310,7 @@ function draw(mvp, kind, w, h, room = false) {
   gl.uniform1f(U.turns, TURNS[state.style] * DENSITY_SCALES[state.density]);
   gl.uniform1f(U.inverted, state.inverted ? 1 : 0);
   gl.uniform1f(U.wobble, WOBBLE_LEVELS[state.wobble]);
-  gl.uniform1f(U.brightness, state.brightness * run.menuLight);
+  gl.uniform1f(U.brightness, room ? state.roomOpacity : state.brightness * run.menuLight);
   gl.uniform1f(U.fade, run.fade * run.fade * (3 - 2 * run.fade));
   gl.uniform1i(U.uRoom, room ? 1 : 0);
   gl.uniform1i(U.uSoftEdge, kind === 'screen' ? 1 : 0);
@@ -537,17 +544,24 @@ function paint(p, values = [], selected = -1) {
 
 const cycle = (choices, current, dir) => choices[(choices.indexOf(current) + dir + choices.length) % choices.length];
 
+const inRoom = () => xr.ar && state.room;
+const intensityKey = () => inRoom() ? 'roomOpacity' : 'brightness';
+
 const MENU = [
   { name: 'Style', value: () => state.style === 'drone' ? 'Drone' : 'Classic', change: () => actions.style() },
   { name: 'View', value: () => state.mode === 'immersive' ? 'Full view' : 'Curved screen', change: () => actions.mode() },
   { name: 'Background', disabled: () => !xr.ar, value: () => !xr.ar ? 'Black only' : state.room ? 'Your room' : 'Black',
     change: () => { state.room = !state.room; } },
-  { name: 'Colours', value: () => state.inverted ? 'White on black' : 'Black on white', change: () => actions.invert() },
-  { name: 'Brightness', value: () => `${Math.round(state.brightness * 100)}%`,
+  { name: 'Colours', label: () => inRoom() ? 'Stripe colour' : 'Colours',
+    value: () => inRoom() ? (state.inverted ? 'White' : 'Black') : (state.inverted ? 'White on black' : 'Black on white'),
+    change: () => actions.invert() },
+  { name: 'Brightness', label: () => inRoom() ? 'Stripe opacity' : 'Brightness',
+    value: () => `${Math.round(state[intensityKey()] * 100)}%`,
     change: d => {
-      const next = BRIGHTNESS_CHOICES[BRIGHTNESS_CHOICES.indexOf(state.brightness) + d];
+      const key = intensityKey();
+      const next = BRIGHTNESS_CHOICES[BRIGHTNESS_CHOICES.indexOf(state[key]) + d];
       if (next === undefined) return false;
-      state.brightness = next;
+      state[key] = next;
     } },
   { name: 'Ring density', value: () => DENSITY_NAMES[state.density], change: actions.density },
   { name: 'Wobble', disabled: () => state.style !== 'drone',
@@ -562,10 +576,10 @@ const MENU = [
     },
     change: d => { run.sleepMin = cycle(SLEEP_CHOICES, run.sleepMin, d); run.sleepLeft = run.sleepMin * 60; } },
   { name: 'Close', button: () => setMenu(false) },
-  { name: 'Reset', button: () => {
+  { name: 'Reset', label: () => xr.resetPending ? 'Confirm reset' : 'Reset', button: () => {
     if (!xr.resetPending) { xr.resetPending = true; return; }
     Object.assign(state, { speed: DEFAULT_SPEED, style: 'drone', inverted: true, wobble: 2, density: 1,
-      mode: 'screen', room: false, brightness: 1 });
+      mode: 'screen', room: false, brightness: 1, roomOpacity: 1 });
     run.sleepMin = run.sleepLeft = 0;
     xr.resetPending = false;
     save();
@@ -740,7 +754,7 @@ function updatePanels(frame, pose) {
   if (panels.menu.visible) {
     if (MENU[xr.selected].name !== 'Reset') xr.resetPending = false;
     paint(panels.menu, MENU.map(m => [
-      m.name === 'Reset' && xr.resetPending ? 'Confirm reset' : m.name, m.value?.() || '', !!m.disabled?.(),
+      m.label?.() || m.name, m.value?.() || '', !!m.disabled?.(),
     ]), xr.selected);
   }
   if (panels.hint.visible) paint(panels.hint);
@@ -874,7 +888,7 @@ function onXRFrame(t, frame) {
   updatePanels(frame, pose);
 
   const layer = session.renderState.baseLayer;
-  const room = xr.ar && state.room;
+  const room = inRoom();
   gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
   if (room) gl.clearColor(0, 0, 0, 0);
   else gl.clearColor(0.015, 0.015, 0.015, 1);

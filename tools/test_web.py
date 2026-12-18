@@ -147,6 +147,20 @@ TEST = r"""
   check(share(pixels(), (d, i) => d[i + 3] === 0) > 0.3, 'room shows between the stripes');
   step(8);
   check(!panels.hint.visible, 'hint goes away');
+  // Opacity alone cannot guarantee contrast against both dark and light surfaces.
+  for (const mode of ['screen', 'immersive']) {
+    for (const style of ['classic', 'drone']) {
+      for (const inverted of [true, false]) {
+        Object.assign(state, {mode, style, inverted});
+        step();
+        const p = pixels(), id = mode + '/' + style + '/' + inverted;
+        check(share(p, (d, i) => d[i+3] === 255 && d[i] === 255) > 0.04, 'solid white in ' + id);
+        check(share(p, (d, i) => d[i+3] === 255 && d[i] === 0) > 0.04, 'solid black in ' + id);
+        check(share(p, (d, i) => d[i+3] === 0) > 0.30, 'clear gaps in ' + id);
+      }
+    }
+  }
+  Object.assign(state, {mode: 'screen', inverted: true});
 
   // settings: left stick tap
   button('left', 3);
@@ -162,7 +176,12 @@ TEST = r"""
   }
   const chevron = (n, x) => { const it = panels.menu.items[row(n)]; aimAt(panels.menu, x, it.y + it.h / 2); step(); select(); step(); };
   const w = panels.menu.px.w;
-  check(run.menuLight === 0.25 && state.brightness === 1, 'settings dim the preview only');
+  check(MENU[row('Brightness')].label() === 'Stripe opacity' && MENU[row('Colours')].value() === 'White', 'room labels');
+  check(share(pixels(), (d, i) => i % 4096 < 900 && d[i+3] === 255) > 0.03, 'room stripes stay opaque next to menu');
+  chevron('Brightness', w - 450);
+  check(state.roomOpacity === 0.75 && state.brightness === 1, 'opacity is independent of brightness');
+  chevron('Background', 200);
+  check(run.menuLight === 0.25 && state.brightness === 1 && MENU[row('Brightness')].label() === 'Brightness', 'black background still dims');
   chevron('Brightness', w - 90);
   check(state.brightness === 1, 'brightness stops at maximum');
   for (let i = 0; i < 4; i++) chevron('Brightness', w - 450);
@@ -194,16 +213,17 @@ TEST = r"""
   check(!xr.resetPending, 'leaving reset cancels confirmation');
   point('Reset'); select(); step(); select(); step();
   check(!xr.resetPending && state.style === 'drone' && state.mode === 'screen' && state.wobble === 2 &&
-    state.density === 1 && state.seenWarning && !state.room, 'defaults restored without repeating the warning');
+    state.density === 1 && state.seenWarning && !state.room && state.roomOpacity === 1, 'defaults restored without repeating the warning');
   check(MENU[row('Speed')].value() === '1.00×' && MENU[row('Direction')].value() === 'Inward', 'default motion labels');
   chevron('Background', 200);
   chevron('Wobble', w - 450);
   chevron('Ring density', w - 450);
   check(state.wobble === 1 && state.density === 0, 'gentle wobble and low density');
   chevron('Brightness', w - 450);
-  check(state.brightness === 0.75, 'left chevron lowers');
+  check(state.roomOpacity === 0.75, 'left chevron lowers room opacity');
   chevron('Brightness', w - 90);
-  check(state.brightness === 1, 'right chevron raises');
+  check(state.roomOpacity === 1, 'right chevron raises room opacity');
+  chevron('Brightness', w - 450);
   chevron('View', 200);
   check(state.mode === 'immersive', 'trigger on a row changes it');
   chevron('Background', 200);
@@ -242,6 +262,7 @@ TEST = r"""
   check(mock.session.ended === true && xr.session === null, 'holding the left stick exits');
   await wait(600);
   const stored = JSON.parse(localStorage.getItem('hypno.v1'));
+  check(stored.roomOpacity === 0.75 && stored.brightness === 1, 'separate room opacity persists');
   check(stored.wobble === 1 && stored.density === 0, 'new levels persist');
   check(stored.seenWarning === true && stored.mode === 'immersive' && stored.room === false, 'settings are remembered');
 
