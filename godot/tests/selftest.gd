@@ -73,16 +73,26 @@ func _test() -> void:
 	run(app, 10.0)
 	check(not app.hint.visible, "hint goes away")
 
+	check(app.wobble == 2 and app.density == 1, "normal wobble and medium density by default")
 	# shortcuts still work with the menu closed
 	press(app, "trigger_click")
 	check(app.paused, "trigger pauses")
 	press(app, "trigger_click")
 	press(app, "ax_button")
 	check(not app.drone, "A changes style")
+	press(app, "ax_button", &"left_hand")
+	check(app.wobble == 2, "X ignored in Classic")
 
 	# settings menu, stick and buttons
 	press(app, "menu_button", &"left_hand")
 	check(app.menu_open and app.selected == 0, "menu button opens settings")
+	run(app, 0.3)
+	check(app.menu_light == Main.MENU_DIM and app.brightness == 1.0, "dim the preview only")
+	check(not app.menu.items[Main.Row.WOBBLE].enabled, "disabled wobble in Classic")
+	app.selected = Main.Row.DENSITY
+	stick(app, Vector2(0, -1))
+	check(app.selected == Main.Row.SPEED, "skip disabled wobble")
+	app.selected = Main.Row.STYLE
 	press(app, "ax_button")
 	check(app.drone, "A changes the highlighted row")
 	stick(app, Vector2(0, -1))
@@ -103,9 +113,21 @@ func _test() -> void:
 	check(not app.room and not root.transparent_bg, "room background turns off")
 	app._change_row(Main.Row.BACKGROUND, 1, true)
 
+	app._change_row(Main.Row.BRIGHTNESS, 1, true)
+	check(app.brightness == 1.0, "brightness stops at maximum")
+	for i in range(4):
+		app._change_row(Main.Row.BRIGHTNESS, -1, true)
+	check(is_equal_approx(app.brightness, 0.3), "brightness stops at minimum")
+	for i in range(3):
+		app._change_row(Main.Row.BRIGHTNESS, 1, true)
+
+	app._change_row(Main.Row.DENSITY, 1, true)
 	app._change_row(Main.Row.COLOURS, 1, true)
 	app._change_row(Main.Row.WOBBLE, 1, true)
-	check(not app.inverted and not app.wobble, "colours and wobble toggle")
+	check(not app.inverted and app.wobble == 3, "colour change and strong wobble")
+	run(app, 0.1)
+	check(app.mat_box.get_shader_parameter("turns") == 10.0, "high ring density reaches shader")
+	check(app.mat_box.get_shader_parameter("wobble") == 1.5, "strong wobble reaches shader")
 	var before: float = app.speed
 	app._change_row(Main.Row.SPEED, 1, false)
 	check(app.speed > before, "speed up")
@@ -121,6 +143,19 @@ func _test() -> void:
 		var from: Vector3 = app.camera.global_position
 		var hit: Dictionary = app._point_at(app.menu, from, (target - from).normalized(), &"")
 		check(hit.get("row", -1) == row and app.selected == row, "pointer hits row %d" % row)
+	var eye: Vector3 = app.camera.global_position
+	var style: Vector3 = app.menu.point_of(app.menu.item_centre(Main.Row.STYLE))
+	var view: Vector3 = app.menu.point_of(app.menu.item_centre(Main.Row.VIEW))
+	app._point_at(app.menu, eye, (style - eye).normalized(), &"")
+	stick(app, Vector2(0, -1))
+	app._point_at(app.menu, eye, (style - eye).normalized(), &"")
+	check(app.stick_focus and app.menu.selected == Main.Row.VIEW and app.menu.cursor.x < 0, "stick owns focus")
+	press(app, "trigger_click")
+	check(app.drone and not app.immersive, "stationary ray cannot override View")
+	app._point_at(app.menu, eye, (view - eye).normalized(), &"")
+	check(not app.stick_focus and app.hovered == Main.Row.VIEW, "pointer movement restores pointing")
+	press(app, "trigger_click")
+	check(app.immersive, "pointer activates View")
 	check(app.menu.ray_hit(app.camera.global_position, Vector3.UP).is_empty(), "pointer can miss")
 	check(app.menu.layer == null, "desktop uses the quad fallback")
 
@@ -136,6 +171,8 @@ func _test() -> void:
 
 	press(app, "by_button")
 	check(not app.menu_open, "B closes settings")
+	run(app, 0.3)
+	check(app.menu_light == 1.0 and is_equal_approx(app.brightness, 0.75), "restore brightness")
 
 	# left stick tap opens and closes the menu
 	press(app, "primary_click", &"left_hand")
@@ -166,10 +203,30 @@ func _test() -> void:
 	app.free()
 	var again: Node = launch()
 	check(again.state == Main.State.RUNNING, "second launch skips the warning")
-	check(again.room and again.immersive and not again.inverted and not again.wobble, "settings restored")
+	check(again.room and again.immersive and not again.inverted and again.wobble == 3 and again.density == 2, "settings restored")
 	check(is_equal_approx(again.brightness, 0.75) and again.speed < 0.0, "brightness and direction restored")
 	check(again.sleep_minutes == 0, "sleep timer is not carried over")
+	again._set_menu(true)
+	again.selected = Main.Row.RESET
+	press(again, "ax_button")
+	check(again.reset_pending and again.room, "reset needs confirmation")
+	stick(again, Vector2(0, 1))
+	check(not again.reset_pending, "leaving reset cancels confirmation")
+	stick(again, Vector2(0, -1))
+	press(again, "ax_button")
+	press(again, "ax_button")
+	check(not again.room and not again.immersive and again.drone and again.inverted, "reset look")
+	check(again.wobble == 2 and again.density == 1 and again.speed == Main.DEFAULT_SPEED, "reset motion")
+	check(again.seen_warning and again.brightness == 1.0, "reset keeps warning acknowledgement")
 	again.free()
+
+	for old_value in [false, true]:
+		var legacy := ConfigFile.new()
+		legacy.set_value("app", "wobble", old_value)
+		legacy.save(CFG)
+		var migrated: Node = launch()
+		check(migrated.wobble == (2 if old_value else 0), "old wobble setting migrated")
+		migrated.free()
 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(CFG))
 	print("selftest: %d checks, %d failed" % [checks, failures])

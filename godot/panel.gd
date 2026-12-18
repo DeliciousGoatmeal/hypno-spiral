@@ -170,9 +170,10 @@ func finish(use_layer: bool) -> void:
 		add_child(mesh)
 
 
-func set_item(i: int, label: String, value: String = "") -> void:
+func set_item(i: int, label: String, value: String = "", enabled: bool = true) -> void:
 	var item: Dictionary = items[i]
-	if item["label"] != label or item["value"] != value:
+	if item["label"] != label or item["value"] != value or item.get("enabled", true) != enabled:
+		item["enabled"] = enabled
 		item["label"] = label
 		item["value"] = value
 		_canvas.queue_redraw()
@@ -281,6 +282,10 @@ func _paint() -> void:
 		var on: bool = i == selected
 		var cy: float = rect.get_center().y
 		if item["kind"] == "option":
+			if not item.get("enabled", true):
+				_draw_text(item["label"], _pad, cy, "label", HORIZONTAL_ALIGNMENT_LEFT, FAINT)
+				_draw_text(item["value"], size_px.x - _pad - VALUE_W * 0.5, cy, "value", HORIZONTAL_ALIGNMENT_CENTER, MUTED)
+				continue
 			if on:
 				_box(rect, SELECT, 18)
 			var value_left: float = size_px.x - _pad - VALUE_W

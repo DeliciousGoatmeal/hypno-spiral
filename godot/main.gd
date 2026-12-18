@@ -5,9 +5,9 @@ extends Node3D
 ## Backgrounds: black, or your real room (passthrough) showing through the gaps in the spiral.
 ##
 ## Quest controls: menu button or left stick click: settings | trigger pause | grip recenter
-##   stick up/down speed | A style | B invert | X wobble | Y reverse
+##   stick up/down speed | A style | B invert | X cycle wobble | Y reverse
 ##   right stick click screen <-> full view | hold left stick click: exit
-## Desktop (no headset): D W Space R I M + - like the controller buttons, Tab settings,
+## Desktop (no headset): D W N Space R I M + - like the controller buttons, Tab settings,
 ##   arrows + Enter in the settings, G recenter, drag to look around.
 
 const VRPanel := preload("res://panel.gd")
@@ -38,9 +38,15 @@ const EXIT_HOLD_S: float = 1.0
 const TAP_MAX_S: float = 0.4                # a left stick click shorter than this opens the settings
 const SLEEP_CHOICES: Array = [0, 5, 10, 20, 30, 60]        # minutes
 const BRIGHTNESS_CHOICES: Array = [0.3, 0.5, 0.75, 1.0]
+const WOBBLE_NAMES := ["Off", "Gentle", "Normal", "Strong"]
+const WOBBLE_LEVELS := [0.0, 0.5, 1.0, 1.5]
+const DENSITY_NAMES := ["Low", "Medium", "High"]
+const DENSITY_SCALES := [0.75, 1.0, 1.25]
+const MENU_DIM := 0.25
+const POINTER_DEADZONE := 30.0  # panel pixels, to ignore small hand movements after stick input
 
 enum State { WARNING, RUNNING, ASLEEP }
-enum Row { STYLE, VIEW, BACKGROUND, COLOURS, BRIGHTNESS, WOBBLE, SPEED, DIRECTION, SLEEP, CLOSE, QUIT }
+enum Row { STYLE, VIEW, BACKGROUND, COLOURS, BRIGHTNESS, DENSITY, WOBBLE, SPEED, DIRECTION, SLEEP, CLOSE, RESET, QUIT }
 
 var settings_path: String = "user://settings.cfg"          # the self-test points this elsewhere
 
@@ -48,7 +54,8 @@ var settings_path: String = "user://settings.cfg"          # the self-test point
 var speed: float = DEFAULT_SPEED
 var inverted: bool = true                   # white spiral on black: easier on the eyes in a headset
 var drone: bool = true
-var wobble: bool = true
+var wobble: int = 2
+var density: int = 1
 var immersive: bool = false                 # full view; new users start on the curved screen
 var room: bool = false                      # passthrough behind the spiral
 var brightness: float = 1.0
@@ -66,6 +73,10 @@ var menu_open: bool = false
 var selected: int = 0
 var hovered: int = -1
 var hovered_step: int = 1
+var stick_focus: bool = false
+var pointer_anchor := Vector2(-1, -1)
+var menu_light: float = 1.0
+var reset_pending: bool = false
 var unfocused: bool = false                 # the Quest system menu is in front of us
 var passthrough_ok: bool = false
 var nav_dir: Vector2i = Vector2i.ZERO
@@ -206,7 +217,7 @@ func _build_panels() -> void:
 	menu.divider()
 	menu.gap(8.0)
 	menu.line("LOOK", "section")
-	for i in range(5):
+	for i in range(6):
 		menu.option()
 	menu.line("MOTION", "section")
 	for i in range(3):
@@ -214,7 +225,7 @@ func _build_panels() -> void:
 	menu.line("SESSION", "section")
 	menu.option()
 	menu.gap(34.0)
-	menu.buttons(2)
+	menu.buttons(3)
 	menu.gap(30.0)
 	menu.line("Trigger to choose  ·  Stick to browse  ·  B to close", "footer", true)
 	menu.finish(in_xr)
@@ -377,9 +388,12 @@ func _process(delta: float) -> void:
 	var show_spiral: bool = anchored and state != State.WARNING and fade > 0.0
 	wall.visible = show_spiral and not immersive
 	box.visible = show_spiral and immersive
+	menu_light = move_toward(menu_light, MENU_DIM if menu_open else 1.0, delta * 4.0)
 	_update_shader()
 	_update_panels(delta)
 	_update_pointer()
+	if menu_open:
+		_refresh_menu()  # draw the selection from this frame's ray
 	if frame_count == 1 or frame_count == 60 or frame_count == 240:
 		print("[hypno] frame ", frame_count, " cam=", camera.global_transform.origin, " anchored=", anchored,
 			" immersive=", immersive, " room=", room, " state=", state,
@@ -394,10 +408,11 @@ func _update_shader() -> void:
 	var m: ShaderMaterial = mat_box if immersive else mat_wall
 	m.set_shader_parameter("angle", angle)
 	m.set_shader_parameter("drone", 1.0 if drone else 0.0)
-	m.set_shader_parameter("turns", TURNS_DRONE if drone else TURNS_CLASSIC)
+	var turns: float = TURNS_DRONE if drone else TURNS_CLASSIC
+	m.set_shader_parameter("turns", turns * DENSITY_SCALES[density])
 	m.set_shader_parameter("inverted", 1.0 if inverted else 0.0)
-	m.set_shader_parameter("wobble", 1.0 if wobble else 0.0)
-	m.set_shader_parameter("brightness", brightness)
+	m.set_shader_parameter("wobble", WOBBLE_LEVELS[wobble])
+	m.set_shader_parameter("brightness", brightness * menu_light)
 	m.set_shader_parameter("fade", smoothstep(0.0, 1.0, fade))
 
 
@@ -444,8 +459,6 @@ func _update_panels(delta: float) -> void:
 		hint_left -= delta
 	hint.visible = hint_left > 0.0 and not menu_open and anchored
 	menu.visible = menu_open
-	if menu_open:
-		_refresh_menu()
 
 
 # Head orientation with roll removed and pitch kept (so it also works lying down), or null.
@@ -502,6 +515,9 @@ func _set_menu(open: bool) -> void:
 	if open == menu_open:
 		return
 	menu_open = open
+	reset_pending = false
+	stick_focus = false
+	menu.set_cursor(Vector2(-1, -1))
 	hovered = -1
 	nav_dir = Vector2i.ZERO
 	left_click_held = false
@@ -526,17 +542,40 @@ func _refresh_menu() -> void:
 		Row.VIEW: ["View", "Full view" if immersive else "Curved screen"],
 		Row.BACKGROUND: ["Background", ("Your room" if room else "Black") if passthrough_ok else "Black only"],
 		Row.COLOURS: ["Colours", "White on black" if inverted else "Black on white"],
-		Row.WOBBLE: ["Wobble", "On" if wobble else "Off"],
-		Row.SPEED: ["Speed", "%.1f s / turn" % (TAU / absf(speed))],
-		Row.DIRECTION: ["Direction", "Normal" if speed > 0.0 else "Reversed"],
+		Row.DENSITY: ["Ring density", DENSITY_NAMES[density]],
+		Row.WOBBLE: ["Wobble", WOBBLE_NAMES[wobble] if drone else "Drone only"],
+		Row.SPEED: ["Speed", "%.2f×" % (absf(speed) / DEFAULT_SPEED)],
+		Row.DIRECTION: ["Direction", "Inward" if speed > 0.0 else "Outward"],
 		Row.BRIGHTNESS: ["Brightness", "%d%%" % roundi(brightness * 100.0)],
 		Row.SLEEP: ["Sleep timer", sleep_text],
 	}
 	for row: int in values:
-		menu.set_item(row, values[row][0], values[row][1])
+		menu.set_item(row, values[row][0], values[row][1], _enabled(row))
 	menu.set_item(Row.CLOSE, "Close")
+	if selected != Row.RESET:
+		reset_pending = false
+	menu.set_item(Row.RESET, "Confirm reset" if reset_pending else "Reset")
 	menu.set_item(Row.QUIT, "Quit")
 	menu.set_selected(selected)
+
+
+func _enabled(row: int) -> bool:
+	return (row != Row.WOBBLE or drone) and (row != Row.BACKGROUND or passthrough_ok)
+
+
+func _reset_defaults() -> void:
+	speed = DEFAULT_SPEED
+	inverted = true
+	drone = true
+	wobble = 2
+	density = 1
+	immersive = false
+	room = false
+	brightness = 1.0
+	sleep_minutes = 0
+	sleep_left = 0.0
+	reset_pending = false
+	_apply_background()
 
 
 func _cycle(choices: Array, current: Variant, dir: int) -> Variant:
@@ -545,19 +584,24 @@ func _cycle(choices: Array, current: Variant, dir: int) -> Variant:
 
 ## Change a settings row. `pressed` is true for trigger / A / Enter, false for a sideways stick push.
 func _change_row(row: int, dir: int, pressed: bool, hand: StringName = &"") -> void:
+	if not _enabled(row):
+		return
 	match row:
 		Row.STYLE: drone = not drone
 		Row.VIEW: immersive = not immersive
 		Row.BACKGROUND:
-			if not passthrough_ok:
-				return
 			room = not room
 			_apply_background()
 		Row.COLOURS: inverted = not inverted
-		Row.WOBBLE: wobble = not wobble
+		Row.DENSITY: density = posmod(density + dir, DENSITY_NAMES.size())
+		Row.WOBBLE: wobble = posmod(wobble + dir, WOBBLE_NAMES.size())
 		Row.SPEED: _change_speed(1.25 if dir > 0 else 0.8)
 		Row.DIRECTION: speed = -speed
-		Row.BRIGHTNESS: brightness = _cycle(BRIGHTNESS_CHOICES, brightness, dir)
+		Row.BRIGHTNESS:
+			var index := BRIGHTNESS_CHOICES.find(brightness) + dir
+			if index < 0 or index >= BRIGHTNESS_CHOICES.size():
+				return
+			brightness = BRIGHTNESS_CHOICES[index]
 		Row.SLEEP:
 			sleep_minutes = _cycle(SLEEP_CHOICES, sleep_minutes, dir)
 			sleep_left = sleep_minutes * 60.0
@@ -565,6 +609,14 @@ func _change_row(row: int, dir: int, pressed: bool, hand: StringName = &"") -> v
 			if not pressed:
 				return
 			_set_menu(false)
+		Row.RESET:
+			if not pressed:
+				return
+			if not reset_pending:
+				reset_pending = true
+				_buzz(hand)
+				return
+			_reset_defaults()
 		Row.QUIT:
 			if pressed:
 				_quit()
@@ -573,13 +625,26 @@ func _change_row(row: int, dir: int, pressed: bool, hand: StringName = &"") -> v
 	_buzz(hand)
 
 
-# Trigger / click: act on the row being pointed at, otherwise on the highlighted one.
+# Always activate the visible selection. A stationary ray must not override stick input.
 func _press_menu(hand: StringName) -> void:
-	if hovered >= 0:
-		selected = hovered
-		_change_row(hovered, hovered_step, true, hand)
-	else:
+	if stick_focus:
 		_change_row(selected, 1, true, hand)
+	elif hovered == selected:
+		_change_row(selected, hovered_step, true, hand)
+
+
+func _browse(d: Vector2i) -> void:
+	if not stick_focus:
+		stick_focus = true
+		pointer_anchor = menu.cursor
+		menu.set_cursor(Vector2(-1, -1))
+		hovered = -1
+	if d.y != 0:
+		selected = posmod(selected + d.y, Row.size())
+		while not _enabled(selected):
+			selected = posmod(selected + d.y, Row.size())
+	else:
+		_change_row(selected, d.x, false)
 
 
 func _navigate(delta: float) -> void:
@@ -604,10 +669,7 @@ func _navigate(delta: float) -> void:
 		if nav_wait > 0.0:
 			return
 		nav_wait = 0.16
-	if d.y != 0:
-		selected = posmod(selected + d.y, Row.size())
-	else:
-		_change_row(selected, d.x, false)
+	_browse(d)
 
 
 func _active_panel() -> VRPanel:
@@ -623,7 +685,14 @@ func _active_panel() -> VRPanel:
 func _point_at(panel: VRPanel, from: Vector3, dir: Vector3, hand: StringName) -> Dictionary:
 	var hit: Dictionary = panel.ray_hit(from, dir)
 	var row: int = hit.get("row", -1)
-	panel.set_cursor(hit.get("at", Vector2(-1.0, -1.0)))
+	var at: Vector2 = hit.get("at", Vector2(-1, -1))
+	if panel == menu and stick_focus:
+		if at.x < 0 or at.distance_to(pointer_anchor) < POINTER_DEADZONE:
+			return hit
+		stick_focus = false
+	panel.set_cursor(at)
+	if panel == menu and not _enabled(row):
+		row = -1
 	hovered_step = hit.get("step", 1)
 	if row != hovered:
 		hovered = row
@@ -647,10 +716,15 @@ func _update_pointer() -> void:
 		hand = &"left_hand" if hand == &"right_hand" else &"right_hand"
 		c = controllers[hand]
 		if not c.get_has_tracking_data():
+			hovered = -1
+			panel.set_cursor(Vector2(-1, -1))
 			return
 	var from: Vector3 = c.global_position
 	var dir: Vector3 = -c.global_transform.basis.z.normalized()
 	var hit: Dictionary = _point_at(panel, from, dir, hand)
+	if stick_focus:
+		return
+	pointer_hand = hand
 	var end: Vector3 = hit.get("point", from + dir * 0.6)
 	var length: float = from.distance_to(end)
 	if length > 0.01:
@@ -666,7 +740,11 @@ func _act(action: String, hand: StringName = &"") -> void:
 		"pause": paused = not paused
 		"style": drone = not drone
 		"invert": inverted = not inverted
-		"wobble": wobble = not wobble
+		"wobble":
+			if not drone:
+				return
+			wobble = (wobble + 1) % WOBBLE_NAMES.size()
+		"density": density = (density + 1) % DENSITY_NAMES.size()
 		"reverse": speed = -speed
 		"mode": immersive = not immersive
 	_queue_save()
@@ -760,10 +838,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if menu_open:
 		match e.keycode:
-			KEY_UP: selected = posmod(selected - 1, Row.size())
-			KEY_DOWN: selected = posmod(selected + 1, Row.size())
-			KEY_LEFT: _change_row(selected, -1, false)
-			KEY_RIGHT: _change_row(selected, 1, false)
+			KEY_UP: _browse(Vector2i.UP)
+			KEY_DOWN: _browse(Vector2i.DOWN)
+			KEY_LEFT: _browse(Vector2i.LEFT)
+			KEY_RIGHT: _browse(Vector2i.RIGHT)
 			KEY_ENTER, KEY_SPACE: _change_row(selected, 1, true)
 			KEY_TAB, KEY_ESCAPE: _set_menu(false)
 		return
@@ -774,6 +852,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_TAB: _set_menu(true)
 		KEY_D: _act("style")
 		KEY_W: _act("wobble")
+		KEY_N: _act("density")
 		KEY_SPACE: _act("pause")
 		KEY_R: _act("reverse")
 		KEY_I: _act("invert")
@@ -805,6 +884,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if state == State.WARNING:
 				_accept_warning()
 			elif menu_open:
+				stick_focus = false
+				_point_at(menu, camera.project_ray_origin(mb.position), camera.project_ray_normal(mb.position), &"")
 				_press_menu(&"")
 			elif state == State.ASLEEP:
 				_wake()
@@ -820,10 +901,15 @@ func _load_settings() -> void:
 		speed = DEFAULT_SPEED
 	inverted = bool(cfg.get_value("app", "inverted", inverted))
 	drone = bool(cfg.get_value("app", "drone", drone))
-	wobble = bool(cfg.get_value("app", "wobble", wobble))
+	# Older installs stored just an on/off switch.
+	var old_level := 2 if cfg.get_value("app", "wobble", true) else 0
+	wobble = clampi(int(cfg.get_value("app", "wobble_level", old_level)), 0, WOBBLE_NAMES.size() - 1)
+	density = clampi(int(cfg.get_value("app", "density", density)), 0, DENSITY_NAMES.size() - 1)
 	immersive = bool(cfg.get_value("app", "full_view", immersive))
 	room = bool(cfg.get_value("app", "room", room))
 	brightness = float(cfg.get_value("app", "brightness", brightness))
+	if not BRIGHTNESS_CHOICES.has(brightness):
+		brightness = 1.0
 	seen_warning = bool(cfg.get_value("app", "seen_warning", seen_warning))
 
 
@@ -839,7 +925,8 @@ func _save_settings() -> void:
 	cfg.set_value("app", "speed", speed)
 	cfg.set_value("app", "inverted", inverted)
 	cfg.set_value("app", "drone", drone)
-	cfg.set_value("app", "wobble", wobble)
+	cfg.set_value("app", "wobble_level", wobble)
+	cfg.set_value("app", "density", density)
 	cfg.set_value("app", "full_view", immersive)
 	cfg.set_value("app", "room", room)
 	cfg.set_value("app", "brightness", brightness)

@@ -60,6 +60,7 @@ func _take_stills(folder: String) -> void:
 		app.paused = true
 		app.angle = s[3]
 		app._set_menu(s[4])
+		app.menu_light = app.MENU_DIM if s[4] else 1.0  # capture the settled backdrop
 		for _f in range(8):
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw

@@ -26,6 +26,7 @@ MOCK = r"""
 <script>
 window.onerror = (m, src, line) => fetch('/__result__', { method: 'POST', body: JSON.stringify({ error: m + ' @' + line }) });
 localStorage.clear();
+localStorage.setItem('hypno.v1', JSON.stringify({wobble: false}));
 const S = 1024;
 const head = { x: 0, y: 1.5, z: 0 };
 const mock = { session: null, t: 0, aim: [0, 1.5, -1.3], layer: null };
@@ -120,6 +121,7 @@ TEST = r"""
 
   await document.fonts.ready;
   await wait(400);
+  check(state.wobble === 0, 'legacy off preference survives');
   // first visit
   check(!document.getElementById('gate').hidden, 'first visit shows the warning');
   check(run.gated && run.fade === 0, 'nothing is drawn behind the warning');
@@ -160,6 +162,44 @@ TEST = r"""
   }
   const chevron = (n, x) => { const it = panels.menu.items[row(n)]; aimAt(panels.menu, x, it.y + it.h / 2); step(); select(); step(); };
   const w = panels.menu.px.w;
+  check(run.menuLight === 0.25 && state.brightness === 1, 'settings dim the preview only');
+  chevron('Brightness', w - 90);
+  check(state.brightness === 1, 'brightness stops at maximum');
+  for (let i = 0; i < 4; i++) chevron('Brightness', w - 450);
+  check(state.brightness === 0.3, 'brightness stops at minimum');
+  for (let i = 0; i < 3; i++) chevron('Brightness', w - 90);
+  const point = name => {
+    const {x, y} = H.itemCentre(panels.menu, row(name));
+    aimAt(panels.menu, x, y); step();
+  };
+  point('Style');
+  stick(0, 1);
+  check(xr.selected === row('View') && !xr.beam, 'stick owns focus while the pointer is still');
+  select(); step();
+  check(state.mode === 'immersive' && state.style === 'drone', 'trigger activates highlighted View');
+  point('Style');
+  check(xr.selected === row('View'), 'stationary pointer cannot steal focus');
+  point('Ring density');
+  check(xr.selected === row('Ring density') && xr.beam, 'moving the pointer restores pointing');
+  select(); step();
+  check(state.density === 2, 'high density');
+  chevron('Style', 200);
+  chevron('Wobble', 200);
+  check(state.style === 'classic' && state.wobble === 0 && MENU[row('Wobble')].disabled(), 'Classic disables wobble');
+  point('Ring density'); stick(0, 1);
+  check(xr.selected === row('Speed'), 'stick skips disabled wobble');
+  point('Reset'); select(); step();
+  check(xr.resetPending && state.style === 'classic', 'reset needs confirmation');
+  point('Close');
+  check(!xr.resetPending, 'leaving reset cancels confirmation');
+  point('Reset'); select(); step(); select(); step();
+  check(!xr.resetPending && state.style === 'drone' && state.mode === 'screen' && state.wobble === 2 &&
+    state.density === 1 && state.seenWarning && !state.room, 'defaults restored without repeating the warning');
+  check(MENU[row('Speed')].value() === '1.00×' && MENU[row('Direction')].value() === 'Inward', 'default motion labels');
+  chevron('Background', 200);
+  chevron('Wobble', w - 450);
+  chevron('Ring density', w - 450);
+  check(state.wobble === 1 && state.density === 0, 'gentle wobble and low density');
   chevron('Brightness', w - 450);
   check(state.brightness === 0.75, 'left chevron lowers');
   chevron('Brightness', w - 90);
@@ -180,6 +220,8 @@ TEST = r"""
   snap('menu');
   button('right', 5);
   check(!xr.menu, 'B closes settings');
+  step(0.3);
+  check(run.menuLight === 1, 'closing settings restores brightness');
 
   // sleep timer
   button('left', 3);
@@ -200,6 +242,7 @@ TEST = r"""
   check(mock.session.ended === true && xr.session === null, 'holding the left stick exits');
   await wait(600);
   const stored = JSON.parse(localStorage.getItem('hypno.v1'));
+  check(stored.wobble === 1 && stored.density === 0, 'new levels persist');
   check(stored.seenWarning === true && stored.mode === 'immersive' && stored.room === false, 'settings are remembered');
 
   fetch('/__result__', { method: 'POST', body: JSON.stringify({ checks, fails, shots }) });

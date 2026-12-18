@@ -9,7 +9,8 @@ A spinning black-and-white spiral for Meta Quest.
 - Two styles: **drone**, a wide "bow-tie" spiral that wobbles, and **classic**, a round one
 - A curved screen in front of you, or **full view** all around you
 - A black background, or **your real room** showing through the gaps (passthrough)
-- In-headset settings with speed, brightness and a sleep timer
+- Low, Medium or High ring density, with a steady centre as the outer bands wobble
+- In-headset settings with speed, direction, brightness and a sleep timer
 - Gentle fade-in, and your settings are remembered
 
 <img src="media/settings.png" alt="The in-headset settings panel" width="420">
@@ -33,12 +34,18 @@ If a copy signed with a different key is already installed, uninstall it first.
 | Thumbstick | Faster / slower, or browse settings |
 | A | Style: drone ↔ classic |
 | B | Invert colours, or close settings |
-| X | Wobble on / off |
+| X | Cycle Drone wobble through Off, Gentle, Normal and Strong |
 | Y | Reverse direction |
 | Right stick click | Curved screen ↔ full view |
 | Left stick click, hold 1 s | Exit |
 
 The first launch shows the warning and waits for the trigger. New installs start on the curved screen, which is much less intense than full view.
+
+### Settings
+
+The spiral dims while you browse. Move the stick up or down to highlight a row and left or right to change it. The trigger follows the highlighted row until you move the pointer again. In Classic, the menu skips Wobble and remembers the level you chose for Drone.
+
+**1.00×** is one turn every five seconds. **Inward** draws the bands toward the centre and **Outward** sends them toward the edges. To restore the original settings and clear the sleep timer, choose **Reset** and then **Confirm reset**. Moving to another row cancels the reset.
 
 ## In the browser (no install)
 
@@ -63,7 +70,7 @@ godot --headless --path godot --export-release "Meta Quest" build/hypno-spiral.a
 
 ## Development
 
-Both versions can be tried without a headset: run the Godot project on a PC (Tab opens settings), or open the web version with `?view=screen`.
+Both versions can be tried without a headset: run the Godot project on a PC (Tab opens settings), or open the web version with `?view=screen`. Press **N** to cycle ring density, **W** to change Drone wobble and **D** to switch styles.
 
 ```sh
 godot --headless --path godot --script res://tests/selftest.gd   # Quest app logic

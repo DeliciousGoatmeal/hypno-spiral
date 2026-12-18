@@ -19,7 +19,7 @@ DRONE_STRETCH = 2.3    # horizontal stretch
 DRONE_BOW = 0.9        # how much rings grow taller toward the sides
 DRONE_TURNS_V = 8.0    # turns from center to top edge
 DRONE_BAND = 0.42      # fraction of each turn that is stripe
-DRONE_WOBBLE = 1.0     # 0 = rigid; 1 = default wobble; 2 = strong
+DRONE_WOBBLE = 1.0     # 0 = rigid; 1 = default wobble; 1.5 = strong
 
 # Wobble, all timed to the spin angle so one turn is a seamless loop:
 WOBBLE_BOW = 0.30      # bow-tie bulge breathes +/- 30%
@@ -41,8 +41,10 @@ def drone_polygon(w, h, angle, wobble=DRONE_WOBBLE):
         y = r * math.sin(phi)
         y *= 1 + bow * (x / half_w) ** 2
         nx, ny = x / half_w, y / half_h
-        return (x + ripple * math.sin(3 * ny - 2 * angle + 0.7),
-                y + ripple * math.sin(3 * nx + 2 * angle))
+        t = min(math.hypot(x, y) / (2.5 * p), 1.0)
+        offset = ripple * t * t * (3 - 2 * t)
+        return (x + offset * math.sin(3 * ny - 2 * angle + 0.7),
+                y + offset * math.sin(3 * nx + 2 * angle))
 
     r_max = math.hypot(half_w / stretch, h / 2) + 3 * p
     edge_a, edge_b = [], []

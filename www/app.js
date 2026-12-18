@@ -27,6 +27,12 @@ const IMM = { resX: 3600, resY: 1800, k: 1500 };
 const FADE_IN_S = 3, SLEEP_FADE_S = 20, HINT_S = 10, EXIT_HOLD_S = 1, TAP_MAX_S = 0.4;
 const SLEEP_CHOICES = [0, 5, 10, 20, 30, 60];            // minutes
 const BRIGHTNESS_CHOICES = [0.3, 0.5, 0.75, 1];
+const WOBBLE_NAMES = ['Off', 'Gentle', 'Normal', 'Strong'];
+const WOBBLE_LEVELS = [0, 0.5, 1, 1.5];
+const DENSITY_NAMES = ['Low', 'Medium', 'High'];
+const DENSITY_SCALES = [0.75, 1, 1.25];
+const MENU_DIM = 0.25;
+const POINTER_DEADZONE = 30; // panel pixels, to ignore small hand movements after stick input
 
 const params = new URLSearchParams(location.search);
 
@@ -36,7 +42,9 @@ const state = {                              // remembered between visits
   speed: Number.isFinite(saved.speed) && saved.speed !== 0 ? saved.speed : DEFAULT_SPEED,
   inverted: saved.inverted !== undefined ? !!saved.inverted : true,   // white spiral on black: easier on the eyes in a headset
   style: saved.style === 'classic' ? 'classic' : 'drone',
-  wobble: saved.wobble !== undefined ? !!saved.wobble : true,
+  // Older installs stored just an on/off switch.
+  wobble: Number.isInteger(saved.wobble) && WOBBLE_LEVELS[saved.wobble] !== undefined ? saved.wobble : saved.wobble === false ? 0 : 2,
+  density: Number.isInteger(saved.density) && DENSITY_SCALES[saved.density] !== undefined ? saved.density : 1,
   mode: saved.mode === 'immersive' ? 'immersive' : 'screen',          // VR layout; new users get the screen
   room: saved.room === true,                                           // passthrough background
   brightness: BRIGHTNESS_CHOICES.includes(saved.brightness) ? saved.brightness : 1,
@@ -50,7 +58,7 @@ const iconMode = params.has('icon');           // used to render the app icon
 const preview = ['screen', 'immersive'].includes(params.get('view')) ? params.get('view') : null;
 
 const run = {                                  // this visit only
-  angle: 0, paused: false,
+  angle: 0, paused: false, menuLight: 1,
   gated: !state.seenWarning && !iconMode && !preview,   // waiting for the first-visit warning
   asleep: false, fade: iconMode || preview ? 1 : 0, sleepMin: 0, sleepLeft: 0, hintLeft: 0,
 };
@@ -75,11 +83,19 @@ const actions = {
   pause:   () => { run.paused = !run.paused; },
   style:   () => { state.style = state.style === 'drone' ? 'classic' : 'drone'; },
   invert:  () => { state.inverted = !state.inverted; },
-  wobble:  () => { state.wobble = !state.wobble; },
+  wobble:  (d = 1) => {
+    if (state.style !== 'drone') return false;
+    state.wobble = (state.wobble + d + WOBBLE_NAMES.length) % WOBBLE_NAMES.length;
+  },
+  density: (d = 1) => { state.density = (state.density + d + DENSITY_NAMES.length) % DENSITY_NAMES.length; },
   reverse: () => { state.speed = -state.speed; },
   mode:    () => { state.mode = state.mode === 'screen' ? 'immersive' : 'screen'; },
 };
-function act(name, src) { actions[name](); save(); if (src) buzz(src); }
+function act(name, src) {
+  if (actions[name]() === false) return;
+  save();
+  if (src) buzz(src);
+}
 
 function buzz(src, strength = 0.5, ms = 30) {
   try {
@@ -126,7 +142,7 @@ uniform float angle;     // spin, radians
 uniform float drone;     // 1 = drone style, 0 = classic
 uniform float turns;     // turns from centre to top edge (drone) / short edge (classic)
 uniform float inverted;  // 1 = white spiral on black
-uniform float wobble;    // 0 = rigid, 1 = default, 2 = strong
+uniform float wobble;    // 0 = rigid, 1 = default, 1.5 = strong
 uniform float brightness;
 uniform float fade;
 uniform int   uRoom;     // 1 = only draw the stripes, so passthrough shows between them
@@ -141,7 +157,10 @@ void main() {
     vec3 d = normalize(vDir);                       // forward is -Z
     // Two stereographic projections back to back: one centred straight ahead, one straight
     // behind you. They meet at your left/right with identical ring radius and phase.
-    vec2 s = d.xy / (1.0 + abs(d.z));
+    // Round the fold over the last 11 degrees of each hemisphere.
+    float z = abs(d.z);
+    float t = min(z / 0.19, 1.0);
+    vec2 s = d.xy / (1.0 + z * t * (2.0 - t));
     px = vec2(s.x, -s.y) * uK;
   }
   float wob = wobble * drone;
@@ -150,8 +169,8 @@ void main() {
   float bow     = mix(0.0, 0.9, drone) * (1.0 + 0.30 * wob * sin(angle));
   float band    = mix(0.35, 0.42, drone);
 
-  // undo ripple (computed from screen position; small, so close enough)
-  float ripple = 0.25 * wob * p;
+  // Anchor the centre, then bring back the ripple over 2.5 ring spacings.
+  float ripple = 0.25 * wob * p * smoothstep(0.0, 2.5 * p, length(px));
   vec2 n = px / hres;
   vec2 q = px - ripple * vec2(sin(3.0 * n.y - 2.0 * angle + 0.7),
                               sin(3.0 * n.x + 2.0 * angle));
@@ -178,6 +197,10 @@ void main() {
     fragColor = vec4(vec3(inverted) * a, a);        // premultiplied alpha
   } else {
     float c = mix(1.0 - stripe, stripe, inverted);  // normal: black stripe on white
+    if (uSoftEdge == 1) {
+      vec2 e = min(vUV, 1.0 - vUV);
+      c *= smoothstep(0.0, 0.04, e.x) * smoothstep(0.0, 0.065, e.y);
+    }
     fragColor = vec4(vec3(c * brightness * fade), 1.0);
   }
 }`;
@@ -277,10 +300,10 @@ function draw(mvp, kind, w, h, room = false) {
   gl.uniform2f(U.res, rx, ry);
   gl.uniform1f(U.angle, run.angle);
   gl.uniform1f(U.drone, drone);
-  gl.uniform1f(U.turns, drone ? TURNS.drone : TURNS.classic);
+  gl.uniform1f(U.turns, TURNS[state.style] * DENSITY_SCALES[state.density]);
   gl.uniform1f(U.inverted, state.inverted ? 1 : 0);
-  gl.uniform1f(U.wobble, state.wobble ? 1 : 0);
-  gl.uniform1f(U.brightness, state.brightness);
+  gl.uniform1f(U.wobble, WOBBLE_LEVELS[state.wobble]);
+  gl.uniform1f(U.brightness, state.brightness * run.menuLight);
   gl.uniform1f(U.fade, run.fade * run.fade * (3 - 2 * run.fade));
   gl.uniform1i(U.uRoom, room ? 1 : 0);
   gl.uniform1i(U.uSoftEdge, kind === 'screen' ? 1 : 0);
@@ -341,6 +364,7 @@ function advance(t) {
     run.sleepLeft -= dt;
     if (run.sleepLeft <= 0) { run.sleepMin = 0; setMenu(false); run.hintLeft = 0; run.asleep = true; }
   }
+  run.menuLight = xr.menu ? Math.max(MENU_DIM, run.menuLight - dt * 4) : Math.min(1, run.menuLight + dt * 4);
   if (run.gated) run.fade = 0;
   else if (run.asleep) run.fade = Math.max(0, run.fade - dt / SLEEP_FADE_S);
   else run.fade = Math.min(1, run.fade + dt / FADE_IN_S);
@@ -380,6 +404,7 @@ const xr = {
   needRecenter: true, anchored: false, modelFull: new Float32Array(IDENTITY), modelRot: new Float32Array(IDENTITY),
   prev: {}, hold: 0, leftDown: false,
   menu: false, selected: 0, hovered: -1, navDir: '', navWait: 0, pointer: 'right', beam: null,
+  stickFocus: false, pointerAnchor: null, cursor: null, resetPending: false,
   place: { menu: false, hint: false, notice: false },
 };
 
@@ -476,7 +501,7 @@ function makePanel(widthM, pad, define) {
 }
 const itemCentre = (p, i) => ({ x: p.items[i].x + p.items[i].w / 2, y: p.items[i].y + p.items[i].h / 2 });
 
-// values: [label, value] per item.
+// values: [label, value, disabled] per item.
 function paint(p, values = [], selected = -1) {
   const key = JSON.stringify([values, selected]);
   if (key === p.drawn) return;
@@ -486,9 +511,14 @@ function paint(p, values = [], selected = -1) {
   box(g, 1, 1, w - 2, h - 2, RADIUS, BG, HAIRLINE);
   for (const op of p.ops) op(g);
   p.items.forEach((it, i) => {
-    const [label, value] = values[i] || ['', ''];
+    const [label, value, disabled] = values[i] || ['', ''];
     const on = i === selected, cx = it.x + it.w / 2, cy = it.y + it.h / 2;
     if (it.kind === 'option') {
+      if (disabled) {
+        write(g, label, p.pad, cy, 'label', 'left', FAINT);
+        write(g, value, w - p.pad - VALUE_W / 2, cy, 'value', 'center', MUTED);
+        return;
+      }
       if (on) box(g, it.x, it.y, it.w, it.h, 18, SELECT);
       const left = w - p.pad - VALUE_W;
       write(g, label, p.pad, cy, 'label', 'left', on ? TEXT : MUTED);
@@ -510,14 +540,20 @@ const cycle = (choices, current, dir) => choices[(choices.indexOf(current) + dir
 const MENU = [
   { name: 'Style', value: () => state.style === 'drone' ? 'Drone' : 'Classic', change: () => actions.style() },
   { name: 'View', value: () => state.mode === 'immersive' ? 'Full view' : 'Curved screen', change: () => actions.mode() },
-  { name: 'Background', value: () => !xr.ar ? 'Black only' : state.room ? 'Your room' : 'Black',
-    change: () => { if (!xr.ar) return false; state.room = !state.room; } },
+  { name: 'Background', disabled: () => !xr.ar, value: () => !xr.ar ? 'Black only' : state.room ? 'Your room' : 'Black',
+    change: () => { state.room = !state.room; } },
   { name: 'Colours', value: () => state.inverted ? 'White on black' : 'Black on white', change: () => actions.invert() },
   { name: 'Brightness', value: () => `${Math.round(state.brightness * 100)}%`,
-    change: d => { state.brightness = cycle(BRIGHTNESS_CHOICES, state.brightness, d); } },
-  { name: 'Wobble', value: () => state.wobble ? 'On' : 'Off', change: () => actions.wobble() },
-  { name: 'Speed', value: () => `${(TWO_PI / Math.abs(state.speed)).toFixed(1)} s / turn`, change: d => changeSpeed(d > 0 ? 1.25 : 0.8) },
-  { name: 'Direction', value: () => state.speed > 0 ? 'Normal' : 'Reversed', change: () => actions.reverse() },
+    change: d => {
+      const next = BRIGHTNESS_CHOICES[BRIGHTNESS_CHOICES.indexOf(state.brightness) + d];
+      if (next === undefined) return false;
+      state.brightness = next;
+    } },
+  { name: 'Ring density', value: () => DENSITY_NAMES[state.density], change: actions.density },
+  { name: 'Wobble', disabled: () => state.style !== 'drone',
+    value: () => state.style === 'drone' ? WOBBLE_NAMES[state.wobble] : 'Drone only', change: actions.wobble },
+  { name: 'Speed', value: () => `${(Math.abs(state.speed) / DEFAULT_SPEED).toFixed(2)}×`, change: d => changeSpeed(d > 0 ? 1.25 : 0.8) },
+  { name: 'Direction', value: () => state.speed > 0 ? 'Inward' : 'Outward', change: () => actions.reverse() },
   { name: 'Sleep timer',
     value: () => {
       if (!run.sleepMin) return 'Off';
@@ -526,6 +562,14 @@ const MENU = [
     },
     change: d => { run.sleepMin = cycle(SLEEP_CHOICES, run.sleepMin, d); run.sleepLeft = run.sleepMin * 60; } },
   { name: 'Close', button: () => setMenu(false) },
+  { name: 'Reset', button: () => {
+    if (!xr.resetPending) { xr.resetPending = true; return; }
+    Object.assign(state, { speed: DEFAULT_SPEED, style: 'drone', inverted: true, wobble: 2, density: 1,
+      mode: 'screen', room: false, brightness: 1 });
+    run.sleepMin = run.sleepLeft = 0;
+    xr.resetPending = false;
+    save();
+  } },
   { name: 'Exit VR', button: () => { if (xr.session) xr.session.end(); } },
 ];
 
@@ -534,12 +578,12 @@ const panels = {
     add.header('SETTINGS', 'HYPNO SPIRAL');
     add.gap(26); add.divider(); add.gap(8);
     add.line('LOOK', 'section');
-    for (let i = 0; i < 5; i++) add.option();
+    for (let i = 0; i < 6; i++) add.option();
     add.line('MOTION', 'section');
     for (let i = 0; i < 3; i++) add.option();
     add.line('SESSION', 'section');
     add.option();
-    add.gap(34); add.buttons(2); add.gap(30);
+    add.gap(34); add.buttons(3); add.gap(30);
     add.line('Trigger to choose  ·  Stick to browse  ·  B to close', 'footer', true);
   }),
   notice: makePanel(0.7, 76, add => {
@@ -575,6 +619,8 @@ const dotTexture = (() => {
 function setMenu(open) {
   if (open === xr.menu || (open && !xr.session)) return;
   xr.menu = open;
+  xr.resetPending = xr.stickFocus = false;
+  xr.cursor = null;
   xr.hovered = -1;
   xr.navDir = '';
   if (open) {
@@ -588,6 +634,7 @@ function setMenu(open) {
 // Change a settings row. `pressed` is true for trigger / A, false for a sideways stick push.
 function changeRow(i, dir, pressed, src) {
   const item = MENU[i];
+  if (item.disabled?.()) return;
   if (item.button) { if (pressed) item.button(); return; }
   if (item.change(dir) === false) return;
   save();
@@ -608,7 +655,7 @@ function rayHit(p, origin, dir) {
   const row = p.items.findIndex(it => x >= it.x && x <= it.x + it.w && y >= it.y && y <= it.y + it.h);
   const left = p.px.w - p.pad - VALUE_W;
   const step = row >= 0 && p.items[row].kind === 'option' && x >= left - 30 && x < left + VALUE_W / 2 ? -1 : 1;
-  return { point, row, step };
+  return { point, row, step, x, y };
 }
 
 function rayOf(frame, src) {
@@ -621,10 +668,13 @@ function rayOf(frame, src) {
 function onSelect(src, frame) {
   xr.pointer = src.handedness || 'none';
   if (xr.menu) {
-    const ray = rayOf(frame, src);
-    const hit = ray && rayHit(panels.menu, ray.origin, ray.dir);
-    if (hit && hit.row >= 0) { xr.selected = hit.row; changeRow(hit.row, hit.step, true, src); }
-    else changeRow(xr.selected, 1, true, src);
+    if (xr.stickFocus) {
+      changeRow(xr.selected, 1, true, src);
+    } else {
+      const ray = rayOf(frame, src);
+      const hit = ray && rayHit(panels.menu, ray.origin, ray.dir);
+      if (hit && hit.row === xr.selected) changeRow(xr.selected, hit.step, true, src);
+    }
   } else if (run.asleep) {
     run.asleep = false;
     buzz(src);
@@ -669,18 +719,30 @@ function updatePanels(frame, pose) {
     const ray = src && rayOf(frame, src);
     if (ray) {
       const hit = rayHit(active, ray.origin, ray.dir);
-      const row = hit ? hit.row : -1;
-      if (row !== xr.hovered) {
-        xr.hovered = row;
-        if (xr.menu && row >= 0) { xr.selected = row; buzz(src, 0.2, 10); }
+      const anchor = xr.pointerAnchor;
+      if (xr.stickFocus && hit && (!anchor || Math.hypot(hit.x - anchor.x, hit.y - anchor.y) >= POINTER_DEADZONE)) {
+        xr.stickFocus = false;
       }
-      xr.beam = { from: ray.origin, to: hit ? hit.point : ray.origin.map((v, i) => v + ray.dir[i] * 0.6), hit: !!hit, panel: active };
+      if (!xr.stickFocus) {
+        xr.cursor = hit;
+        const row = hit && hit.row >= 0 && !MENU[hit.row].disabled?.() ? hit.row : -1;
+        if (row !== xr.hovered) {
+          xr.hovered = row;
+          if (xr.menu && row >= 0) { xr.selected = row; buzz(src, 0.2, 10); }
+        }
+        xr.beam = { from: ray.origin, to: hit ? hit.point : ray.origin.map((v, i) => v + ray.dir[i] * 0.6), hit: !!hit, panel: active };
+      }
     }
   } else {
     xr.hovered = -1;
   }
 
-  if (panels.menu.visible) paint(panels.menu, MENU.map(m => [m.name, m.value ? m.value() : '']), xr.selected);
+  if (panels.menu.visible) {
+    if (MENU[xr.selected].name !== 'Reset') xr.resetPending = false;
+    paint(panels.menu, MENU.map(m => [
+      m.name === 'Reset' && xr.resetPending ? 'Confirm reset' : m.name, m.value?.() || '', !!m.disabled?.(),
+    ]), xr.selected);
+  }
   if (panels.hint.visible) paint(panels.hint);
   if (panels.notice.visible) paint(panels.notice);
 }
@@ -737,10 +799,18 @@ function navigate(sx, sy) {
     if (xr.navWait > 0) return;
     xr.navWait = 0.16;
   }
-  const n = MENU.length;
-  if (dir === 'up') xr.selected = (xr.selected + n - 1) % n;
-  else if (dir === 'down') xr.selected = (xr.selected + 1) % n;
-  else changeRow(xr.selected, dir === 'left' ? -1 : 1, false);
+  // Suppress a stationary pointer until the user moves it deliberately.
+  if (!xr.stickFocus) {
+    xr.stickFocus = true;
+    xr.pointerAnchor = xr.cursor;
+    xr.hovered = -1;
+  }
+  if (dir === 'up' || dir === 'down') {
+    const dy = dir === 'up' ? -1 : 1;
+    do {
+      xr.selected = (xr.selected + dy + MENU.length) % MENU.length;
+    } while (MENU[xr.selected].disabled?.());
+  } else changeRow(xr.selected, dir === 'left' ? -1 : 1, false);
 }
 
 function pollInput(session) {
@@ -851,7 +921,7 @@ async function enterXR(kind) {
     session.addEventListener('end', () => {
       Object.assign(xr, { session: null, prev: {}, hold: 0, leftDown: false, menu: false, ar: false, blurred: false, beam: null });
       for (const p of Object.values(panels)) p.visible = false;
-      Object.assign(run, { asleep: false, sleepMin: 0, hintLeft: 0 });
+      Object.assign(run, { asleep: false, menuLight: 1, sleepMin: 0, hintLeft: 0 });
       lastT = null;
       document.body.classList.remove('in-vr');
       $status.textContent = 'Ready for VR.';
@@ -923,6 +993,7 @@ window.addEventListener('keydown', e => {
   switch (e.key.toLowerCase()) {
     case 'd': act('style'); break;
     case 'w': act('wobble'); break;
+    case 'n': act('density'); break;
     case 'f': toggleFullscreen(); break;
     case ' ': act('pause'); e.preventDefault(); break;
     case 'r': act('reverse'); break;

@@ -8,7 +8,7 @@ uniform float angle = 0.0;            // spin, radians
 uniform float drone = 1.0;            // 1 = drone style, 0 = classic
 uniform float turns = 8.0;            // turns centre -> top edge (drone) / short edge (classic)
 uniform float inverted = 1.0;         // 1 = white spiral on black
-uniform float wobble = 1.0;           // 0 = rigid, 1 = default, 2 = strong
+uniform float wobble = 1.0;           // 0 = rigid, 1 = default, 1.5 = strong
 uniform float brightness = 1.0;       // dims the whites (black background) or the stripes' opacity (room)
 uniform float fade = 1.0;             // 0 = invisible, 1 = fully faded in
 
@@ -30,7 +30,10 @@ void fragment() {
 		// Two stereographic projections back to back: one centred straight ahead, one centred
 		// straight behind you. Each covers its own hemisphere (|s| = 0 at the centre, 1 at the
 		// sides), and they meet at your left/right with identical ring radius and phase.
-		vec2 s = d.xy / (1.0 + abs(d.z));
+		// Round the fold over the last 11 degrees of each hemisphere.
+		float z = abs(d.z);
+		float t = min(z / 0.19, 1.0);
+		vec2 s = d.xy / (1.0 + z * t * (2.0 - t));
 		px = vec2(s.x, -s.y) * k;
 	}
 	float wob = wobble * drone;
@@ -39,8 +42,8 @@ void fragment() {
 	float bow = mix(0.0, 0.9, drone) * (1.0 + 0.30 * wob * sin(angle));
 	float band = mix(0.35, 0.42, drone);
 
-	// undo ripple (computed from screen position; small, so close enough)
-	float ripple = 0.25 * wob * p;
+	// Anchor the centre, then bring back the ripple over 2.5 ring spacings.
+	float ripple = 0.25 * wob * p * smoothstep(0.0, 2.5 * p, length(px));
 	vec2 n = px / hres;
 	vec2 q = px - ripple * vec2(sin(3.0 * n.y - 2.0 * angle + 0.7),
 	                            sin(3.0 * n.x + 2.0 * angle));
@@ -70,8 +73,11 @@ void fragment() {
 #else
 	float c = mix(1.0 - stripe, stripe, inverted);    // normal: black stripe on white
 	c *= brightness * fade;
-	// ALBEDO is linear and gets sRGB-encoded on output; pre-compensate so the anti-aliased
-	// edges match the web version, which writes values straight to the framebuffer.
-	ALBEDO = vec3(pow(c, 2.2));
+	if (mode == 0) {
+		vec2 e = min(UV, 1.0 - UV);
+		c *= smoothstep(0.0, 0.04, e.x) * smoothstep(0.0, 0.065, e.y);
+	}
+	// Compatibility already outputs sRGB. Only linear targets need conversion.
+	ALBEDO = vec3(OUTPUT_IS_SRGB ? c : pow(c, 2.2));
 #endif
 }
